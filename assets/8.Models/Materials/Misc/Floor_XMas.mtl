@@ -97,7 +97,7 @@
         "x": 5,
         "y": 1,
         "z": 0,
-        "w": 0.05
+        "w": 0
       },
       "mainColor": {
         "__type__": "cc.Color",
@@ -116,10 +116,9 @@
       "roughness": 1,
       "specularIntensity": 0,
       "mainTexture": {
-        "__uuid__": "cfdc32e9-5699-437f-ad49-0d3b000d1659@6c48a",
+        "__uuid__": "4a78391a-3866-454a-abc2-db4bb88a2d0e@6c48a",
         "__expectedType__": "cc.Texture2D"
-      },
-      "saturation": 1
+      }
     },
     {},
     {},

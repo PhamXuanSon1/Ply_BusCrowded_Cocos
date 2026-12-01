@@ -91,6 +91,7 @@ export const RingColor = Enum({
     "8 - Nâu đậm": 8,
     "9 - Cam đỏ (2)": 9,
     "10 - Kem": 10,
+    "11 - Đen": 11,
 });
 
 /** Tỷ lệ ra người của 1 màu (ColorLoop): nhân độ dài cụm row của màu đó */
