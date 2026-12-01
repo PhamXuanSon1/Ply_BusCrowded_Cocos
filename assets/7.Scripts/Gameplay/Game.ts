@@ -98,7 +98,7 @@ export const RingColor = Enum({
 @ccclass('ColorSpawnWeight')
 export class ColorSpawnWeight {
     @property({ type: RingColor, tooltip: "Màu (theo index trong Game.colors)." }) color: number = 0;
-    @property({ min: 0, tooltip: "Hệ số nhân số row của cụm màu này (mặc định 1).\n>1 = ra nhiều hơn, <1 = ra ít hơn (tối thiểu 1 row), 0 = không ra màu này (trừ khi mọi màu đều 0)." })
+    @property({ min: 0, tooltip: "Hệ số nhân số row của cụm màu này (mặc định 1).\n>1 = cụm dài hơn, <1 = cụm vẫn đủ Loop Rows Min..Max nhưng ra thưa hơn (0.5 = nửa số vòng), 0 = không ra màu này (trừ khi mọi màu đều 0)." })
     weight: number = 1;
     @property({ tooltip: "Chỉ sinh đúng số row bằng tổng số ghế của các xe màu này (1 ghế = 1 row), không sinh thừa.\nRow chưa được đón vẫn chạy vòng trên ring tới khi lên xe; phát đủ rồi thì ô của màu này được lấp bằng màu bên cạnh.\nDùng cho màu có ít xe." })
     exact: boolean = false;
@@ -173,7 +173,7 @@ export class Game extends Component {
     loopRowsMax: number = 4;
     @property({ group: G_SPAWN, visible() { return !this.isFeeder() && this.spawnMode == SpawnMode.ColorLoop; }, tooltip: "(ColorLoop) Xử lý màu đã hết xe cần người:\n- Tắt: cụm màu đó vẫn chạy trên ring, chuỗi màu vẫn quay đều mọi màu trong màn.\n- Bật: đổi ngay cả cụm sang màu còn cần và bỏ màu đó khỏi chuỗi → ring chỉ còn màu có ích, dễ thắng hơn." })
     recolorFinished: boolean = false;
-    @property({ group: G_SPAWN, type: [ColorSpawnWeight], visible() { return !this.isFeeder() && this.spawnMode == SpawnMode.ColorLoop; }, tooltip: "(ColorLoop) Tỷ lệ ra người theo màu: thêm dòng cho màu muốn chỉnh, hệ số nhân vào số row của cụm (Loop Rows Min..Max).\nVd: Red 2 = cụm đỏ dài gấp đôi, Blue 0.5 = cụm xanh ngắn một nửa. Màu không liệt kê = 1." })
+    @property({ group: G_SPAWN, type: [ColorSpawnWeight], visible() { return !this.isFeeder() && this.spawnMode == SpawnMode.ColorLoop; }, tooltip: "(ColorLoop) Tỷ lệ ra người theo màu: thêm dòng cho màu muốn chỉnh, hệ số nhân vào số row của cụm (Loop Rows Min..Max).\nVd: Red 2 = cụm đỏ dài gấp đôi, Blue 0.5 = cụm xanh vẫn đủ Min..Max row nhưng chỉ ra nửa số vòng. Màu không liệt kê = 1." })
     colorWeights: ColorSpawnWeight[] = [];
     @property({ group: G_SPAWN, visible() { return !this.isFeeder() && this.spawnMode == SpawnMode.ColorLoop; }, tooltip: "(ColorLoop) Tick để điền Color Weights bằng đúng các màu xe có trong màn (theo BusData), giữ hệ số đã nhập; màu không còn trong màn bị bỏ.\nSau đó chỉ cần sửa số Weight của từng màu rồi lưu scene." })
     get fillColorWeights() { return false; }
@@ -1328,42 +1328,66 @@ export class Game extends Component {
         if(weighted.length) colors = weighted;
         let C = colors.length;
         if(!C) return false;
-        let lo = Math.max(1, Math.round(this.loopRowsMin));
-        let hi = Math.max(lo, Math.round(this.loopRowsMax));
-        // khoảng độ dài cụm của từng màu = Loop Rows Min..Max nhân Weight (Color Weights)
-        let cLo = colors.map(c => Math.max(1, Math.round(lo * (weighted.length ? this.weightOf(c) : 1))));
-        let cHi = colors.map((c, k) => Math.max(cLo[k], Math.round(hi * (weighted.length ? this.weightOf(c) : 1))));
-        let sumLo = cLo.reduce((a, b) => a + b, 0);
-        let sumHi = cHi.reduce((a, b) => a + b, 0);
-        let sumMid = (sumLo + sumHi) / 2;
-        let best = 0;
-        for(let m = 1; m * C <= count; m++) {
-            if(m * sumLo > count || m * sumHi < count) continue;
-            if(!best || Math.abs(count / m - sumMid) < Math.abs(count / best - sumMid)) best = m;
+        // Weight >= 1: cụm dài ra (Min..Max nhân Weight). Weight < 1: cụm vẫn đủ Min..Max row, chỉ ít cụm hơn
+        // (tổng row nhân Weight) -> không bao giờ có cụm ngắn hơn Loop Rows Min (trừ màu Exact có ít ghế hơn Min)
+        let freq = colors.map(c => weighted.length ? Math.min(1, this.weightOf(c)) : 1);
+        let [cLo, cHi] = [0, 1].map(t => colors.map(c => this.loopRunRange(c)[t]));
+        // 1) tổng số row của từng màu trên ring: chia theo Weight (tần suất x độ dài cụm trung bình); màu Exact
+        //    không vượt số ghế còn lại, và nếu phần ghế còn lại sau ring < Min thì lấy hết luôn (không để dư cụm lẻ)
+        let share = colors.map((_, k) => freq[k] * (cLo[k] + cHi[k]) / 2);
+        let quota = colors.map(c => this.isExact(c) ? Math.max(0, this.exactLeft(c)) : Infinity);
+        let total = colors.map(() => 0);
+        let open = colors.map((_, k) => true);
+        let R = count;
+        for(let changed = true; changed; ) {
+            changed = false;
+            let sum = share.reduce((a, w, k) => a + (open[k] ? w : 0), 0);
+            for(let k = 0; k < C && sum > 0; k++) {
+                if(!open[k] || quota[k] == Infinity) continue;
+                let want = R * share[k] / sum;
+                if(want >= quota[k] || quota[k] - want < cLo[k]) {
+                    total[k] = quota[k]; open[k] = false; R -= quota[k]; changed = true;
+                    break;
+                }
+            }
         }
-        if(!best) return false;
-        let K = best * C;
-        let kLo = (k: number) => cLo[k % C], kHi = (k: number) => cHi[k % C];
-        // bắt đầu ở min từng cụm, chia phần dư từng row cho cụm ngẫu nhiên còn chỗ (xác suất theo chỗ trống)
-        // -> tổng vừa khít count, màu weight cao nhận nhiều row hơn
-        let lens = Array.from({ length: K }, (_, k) => kLo(k));
-        let left = count - best * sumLo;
-        while(left > 0) {
-            let room = lens.map((l, k) => kHi(k) - l);
-            let total = room.reduce((a, b) => a + b, 0);
-            if(total <= 0) break;
-            let r = Math.random() * total;
-            let k = 0;
-            while(k < K - 1 && r >= room[k]) { r -= room[k]; k++; }
-            lens[k]++;
-            left--;
-        }
-        // giống thứ tự đổ sẵn cũ: từ ô cuối (gần lối ra) về ô 0, màu tăng dần, hết vòng quay lại màu nhỏ nhất
-        let i = count - 1;
-        lens.forEach((len, k) => {
-            for(let j = 0; j < len; j++, i--) this.ringSlotColors[i] = colors[k % C];
+        let openK = colors.map((_, k) => k).filter(k => open[k]);
+        if(!openK.length) openK = colors.map((_, k) => k).filter(k => total[k] > 0); // mọi màu Exact đều thiếu ghế
+        if(!openK.length) return false;
+        let sumOpen = openK.reduce((a, k) => a + share[k], 0) || 1;
+        let given = 0;
+        openK.forEach(k => { let v = Math.floor(R * share[k] / sumOpen); total[k] += v; given += v; });
+        for(let t = 0; given < R; t++, given++) total[openK[t % openK.length]]++;
+        // 2) chia tổng của mỗi màu thành các cụm trong Min..Max (số cụm gần với độ dài trung bình nhất)
+        let runs: { k: number, len: number, key: number }[] = [];
+        colors.forEach((_, k) => {
+            let T = total[k];
+            if(T <= 0) return;
+            let nMin = Math.max(1, Math.ceil(T / cHi[k])), nMax = Math.max(nMin, Math.floor(T / cLo[k]));
+            let nr = Math.min(nMax, Math.max(nMin, Math.round(T / ((cLo[k] + cHi[k]) / 2))));
+            let base = Math.floor(T / nr), lens = Array(nr).fill(base);
+            for(let j = 0; j < T - base * nr; j++) lens[j]++;
+            // xáo độ dài cho tự nhiên, giữ trong Min..Max
+            for(let t = 0; t < nr * 3; t++) {
+                let x = (Math.random() * nr) | 0, y = (Math.random() * nr) | 0;
+                if(x != y && lens[x] > cLo[k] && lens[y] < cHi[k]) { lens[x]--; lens[y]++; }
+            }
+            lens.forEach((len, j) => runs.push({ k, len, key: (j + 0.5) / nr }));
         });
-        this.loopColor = colors[(K - 1) % C];
+        // 3) rải đều các cụm của mọi màu dọc ring, cùng nhịp thì theo thứ tự màu; tránh 2 cụm liền nhau cùng màu
+        runs.sort((a, b) => a.key - b.key || a.k - b.k);
+        for(let j = 1; j <= runs.length; j++) {
+            let prev = runs[j - 1], cur = runs[j % runs.length];
+            if(prev.k != cur.k || j % runs.length == j - 1) continue;
+            let s2 = runs.findIndex((r, t) => t > j && r.k != cur.k && runs[t - 1].k != r.k && (t + 1 >= runs.length || runs[t + 1].k != cur.k));
+            if(s2 > 0 && j < runs.length) [runs[j], runs[s2]] = [runs[s2], runs[j]];
+        }
+        // giống thứ tự đổ sẵn cũ: từ ô cuối (gần lối ra) về ô 0
+        let i = count - 1;
+        runs.forEach(r => {
+            for(let j = 0; j < r.len && i >= 0; j++, i--) this.ringSlotColors[i] = colors[r.k];
+        });
+        this.loopColor = colors[runs[runs.length - 1].k];
         this.loopRowsLeft = 0;
         return true;
     }
@@ -1372,9 +1396,16 @@ export class Game extends Component {
     spawnRingRow(i: number, color: number = undefined): RingRow {
         if(color === undefined) color = this.nextRowColor();
         if(color === undefined) return null;
+        if(this.spawnMode == SpawnMode.ColorLoop && this.isExact(color)) this.fitExactRun(i, color);
         // ColorLoop + Exact: màu đã phát đủ số ghế thì đổi sang màu khác
         if(this.spawnMode == SpawnMode.ColorLoop && this.exactLeft(color) <= 0) {
-            color = this.exactSubstitute(i);
+            // chia lại cả cụm màu đó thành các cụm Loop Rows Min..Max của màu còn sinh được (không gộp hết vào
+            // cụm bên cạnh -> cụm bên cạnh không bị dài quá Max)
+            let ok = new Set(this.levelColors().filter(c => this.exactLeft(c) > 0
+                && this.weightOf(c) > 0 && (!this.stopOn() || this.needColors().has(c))));
+            let old = color;
+            color = ok.size ? this.mergeDeadRun(i, old, ok) : undefined;
+            if(color === undefined || color === old || this.exactLeft(color) <= 0) color = this.exactSubstitute(i);
             if(color === undefined) return null;
             this.ringSlotColors[i] = color;
         }
@@ -1451,6 +1482,8 @@ export class Game extends Component {
     // ColorLoop: màu của cụm row đang phát và số row còn lại của cụm
     loopColor: number = -1;
     loopRowsLeft: number = 0;
+    // ColorLoop: lượt tích luỹ của màu Weight < 1 (đủ 1 mới ra 1 cụm)
+    loopCredit: { [c: number]: number } = {};
 
     // màu cho 1 row mới: Data = lấy lần lượt trong data (hết thì lấp theo fillMode), ColorLoop = theo màu các xe
     nextRowColor(): number {
@@ -1464,6 +1497,7 @@ export class Game extends Component {
     resetSpawnSequence() {
         this.loopColor = -1;
         this.loopRowsLeft = 0;
+        this.loopCredit = {};
     }
 
     // mọi xe chưa chạy khỏi map: còn ở bãi (this.buses) + đang chạy vào / đỗ ở slot (bị bỏ khỏi this.buses lúc rời bãi)
@@ -1498,14 +1532,32 @@ export class Game extends Component {
         if(weighted.length) colors = weighted;
         colors.sort((a, b) => a - b);
         if(this.loopRowsLeft <= 0 || !colors.includes(this.loopColor)) {
-            this.loopColor = colors.find(c => c > this.loopColor) ?? colors[0];
-            let lo = Math.max(1, Math.round(this.loopRowsMin));
-            let hi = Math.max(lo, Math.round(this.loopRowsMax));
-            let rows = lo + Math.floor(Math.random() * (hi - lo + 1));
-            this.loopRowsLeft = Math.max(1, Math.round(rows * this.weightOf(this.loopColor)));
+            // màu Weight < 1 tích dần lượt (mỗi lần tới lượt +Weight), đủ 1 lượt mới ra 1 cụm -> ra thưa hơn,
+            // cụm vẫn đủ dài; không màu nào đủ lượt sau 1 vòng thì lấy màu tích nhiều nhất
+            let c = this.loopColor, pick: number = undefined;
+            for(let t = 0; t < colors.length && pick === undefined; t++) {
+                c = colors.find(v => v > c) ?? colors[0];
+                let f = weighted.length ? Math.min(1, this.weightOf(c)) : 1;
+                this.loopCredit[c] = (this.loopCredit[c] ?? 1 - f) + f;
+                if(this.loopCredit[c] >= 1 - 1e-6) pick = c;
+            }
+            if(pick === undefined) pick = colors.reduce((a, b) => (this.loopCredit[b] ?? 0) > (this.loopCredit[a] ?? 0) ? b : a);
+            this.loopCredit[pick] = Math.max(0, (this.loopCredit[pick] ?? 1) - 1);
+            this.loopColor = pick;
+            let [lo, hi] = this.loopRunRange(pick);
+            this.loopRowsLeft = lo + Math.floor(Math.random() * (hi - lo + 1));
         }
         this.loopRowsLeft--;
         return this.loopColor;
+    }
+
+    // độ dài cụm [min, max] của màu c: Loop Rows Min..Max, nhân thêm Weight nếu Weight > 1 (Weight < 1 không làm cụm ngắn đi)
+    loopRunRange(c: number): [number, number] {
+        let lo = Math.max(1, Math.round(this.loopRowsMin));
+        let hi = Math.max(lo, Math.round(this.loopRowsMax));
+        let w = Math.max(1, this.weightOf(c));
+        let cLo = Math.max(lo, Math.round(lo * w));
+        return [cLo, Math.max(cLo, Math.round(hi * w))];
     }
 
     weightOf(c: number): number {
@@ -1533,6 +1585,46 @@ export class Game extends Component {
     exactLeft(c: number): number {
         if(c === undefined || c < 0 || !this.isExact(c)) return Infinity;
         return this.exactQuotaOf(c) - (this.exactSpawned[c] ?? 0);
+    }
+
+    // Ô i là đầu 1 cụm màu Exact c: nếu phát hết cụm này mà số row c còn lại < Loop Rows Min thì phần dư đó
+    // sau này thành 1 cụm lẻ 1..3 row -> kéo dài luôn cụm này (tô màu c cho các ô trống ngay sau cụm) để
+    // lấy hết phần dư. Ô sinh theo thứ tự i, i-1, i-2... (ô số nhỏ hơn sinh sau).
+    fitExactRun(i: number, c: number) {
+        let n = this.ringSlotColors.length;
+        if(!n) return;
+        let ahead = (i + 1) % n;
+        if((this.ringSlots[ahead]?.color ?? this.ringSlotColors[ahead]) == c) return; // không phải đầu cụm
+        let left = this.exactLeft(c);
+        if(!(left > 0) || left == Infinity) return;
+        // số ô trống của cụm (ô đang có row thì không sinh thêm)
+        let L = 0, j = i;
+        for(let k = 0; k < n && this.ringSlotColors[j] == c; k++, j = (j - 1 + n) % n) {
+            if(j == i || !this.ringSlots[j]) L++;
+        }
+        let extra = left - L;
+        if(extra <= 0 || extra >= this.loopRunRange(c)[0]) return;
+        let end = j; // ô đầu tiên sau cụm
+        let painted: [number, number][] = [];
+        for(let k = 0; k < n && extra > 0 && j != i && !this.ringSlots[j]; k++, j = (j - 1 + n) % n) {
+            painted.push([j, this.ringSlotColors[j]]);
+            this.ringSlotColors[j] = c;
+            extra--;
+        }
+        if(extra <= 0) return;
+        // không kéo dài được (sau cụm hết ô trống, vd chạm cuối vòng) -> trả lại các ô vừa tô, rồi cắt ngắn cụm
+        // này để phần còn lại đủ Loop Rows Min (vẫn giữ cụm này >= Min)
+        painted.forEach(([t, old]) => this.ringSlotColors[t] = old);
+        let next = this.ringSlots[end]?.color ?? this.ringSlotColors[end];
+        let min = this.loopRunRange(c)[0];
+        let cut = min - (left - L);
+        if(L - cut < min || next === undefined || next < 0 || next == c) return;
+        // cắt `cut` ô cuối cụm (ô trống, sinh sau cùng) sang màu ô liền sau cụm
+        let t = (end + 1) % n;
+        for(let k = 0; k < cut; k++, t = (t + 1) % n) {
+            if(t == i || this.ringSlots[t]) return;
+            this.ringSlotColors[t] = next;
+        }
     }
 
     // ô i định sinh màu Exact đã phát đủ -> lấy màu ô bên cạnh (cụm liền màu), không có thì màu khác còn sinh được
@@ -1767,8 +1859,8 @@ export class Game extends Component {
         if(runs.length < 2) return;
         for(let r = 0; r < runs.length; r++) {
             let [i, len] = runs[r];
-            // cụm của màu Weight < 1 vốn ngắn hơn Loop Rows Min -> so với min đã nhân Weight
-            if(len >= Math.max(1, Math.round(min * (this.weightOf(cols[i]) || 1)))) continue;
+            // mọi cụm (kể cả màu Weight < 1) phải đủ Loop Rows Min
+            if(len >= min) continue;
             if(((slot - i) % n + n) % n >= len) continue;
             let old = cols[i];
             // Chọn cụm nằm cạnh thật trên đường: ô 0 và ô n-1 chỉ liền nhau qua chỗ dịch chuyển cuối -> đầu đường.
