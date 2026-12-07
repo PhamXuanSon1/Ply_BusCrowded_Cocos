@@ -5,63 +5,19 @@
   "__editorExtras__": {},
   "_native": "",
   "_effectAsset": {
-    "__uuid__": "17417b3c-8308-43b7-b85a-32b4ec2b4fe3",
+    "__uuid__": "d0c09d18-4209-4134-b164-b15ed720ec41",
     "__expectedType__": "cc.EffectAsset"
   },
   "_techIdx": 0,
   "_defines": [
     {
       "USE_INSTANCING": true,
-      "USE_ALBEDO_MAP": true,
-      "USE_ALPHA_TEST": true,
-      "CLAMP_BRIGHTNESS": true
+      "USE_TEXTURE": true
     },
     {},
-    {},
-    {},
-    {},
-    {},
-    {
-      "USE_INSTANCING": true
-    }
+    {}
   ],
   "_states": [
-    {
-      "rasterizerState": {},
-      "depthStencilState": {},
-      "blendState": {
-        "targets": [
-          {}
-        ]
-      }
-    },
-    {
-      "rasterizerState": {},
-      "depthStencilState": {},
-      "blendState": {
-        "targets": [
-          {}
-        ]
-      }
-    },
-    {
-      "rasterizerState": {},
-      "depthStencilState": {},
-      "blendState": {
-        "targets": [
-          {}
-        ]
-      }
-    },
-    {
-      "rasterizerState": {},
-      "depthStencilState": {},
-      "blendState": {
-        "targets": [
-          {}
-        ]
-      }
-    },
     {
       "rasterizerState": {},
       "depthStencilState": {},
@@ -92,6 +48,10 @@
   ],
   "_props": [
     {
+      "mainTexture": {
+        "__uuid__": "9ec26aeb-e9a2-401f-ab44-c89d234903a5@6c48a",
+        "__expectedType__": "cc.Texture2D"
+      },
       "tilingOffset": {
         "__type__": "cc.Vec4",
         "x": 5,
@@ -101,29 +61,12 @@
       },
       "mainColor": {
         "__type__": "cc.Color",
-        "r": 140,
-        "g": 140,
-        "b": 140,
+        "r": 221,
+        "g": 221,
+        "b": 221,
         "a": 255
-      },
-      "albedoScale": {
-        "__type__": "cc.Vec3",
-        "x": 0.4,
-        "y": 0.4,
-        "z": 0.4
-      },
-      "occlusion": 0.415,
-      "roughness": 1,
-      "specularIntensity": 0,
-      "mainTexture": {
-        "__uuid__": "4a78391a-3866-454a-abc2-db4bb88a2d0e@6c48a",
-        "__expectedType__": "cc.Texture2D"
       }
     },
-    {},
-    {},
-    {},
-    {},
     {},
     {}
   ]
