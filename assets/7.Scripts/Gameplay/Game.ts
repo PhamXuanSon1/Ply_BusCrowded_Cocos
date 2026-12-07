@@ -15,7 +15,7 @@ import { BusData, CachedPaths, Colors, ColorType, HumanData, LinearHumanData, Ob
 import { findNearestColor, getPixel, readImagePixels, SandSimulationChunked, savePNG } from '../Sand/SandSimulation';
 import { AStar, getNeightbors } from '../Misc/AStar';
 import { truncate } from './BoxCreator';
-import { Line3DRing } from '../../Misc/Line2D/Line3DRing';
+import { Line3DRing, RingExit, RingShape } from '../../Misc/Line2D/Line3DRing';
 import { Line2D } from '../../Misc/Line2D/Line2D';
 import { GameMap, MapKind } from './GameMap';
 import { HumanGroup } from './HumanGroup';
@@ -208,12 +208,15 @@ export class Game extends Component {
     get line3DRing() { return this.map?.line3DRing ?? null; }
     get exitPoints() { return this.map?.exitPoints ?? []; }
     get ringSpeed() { return this.map.ringSpeed; }
-    get ringReverse() { return this.map.ringReverse; }
+    // SnakeLoop luôn chạy từ đầu đường rắn vào vòng, không đảo chiều
+    get ringReverse() { return this.map.ringReverse && this.line3DRing?.shape != RingShape.SnakeLoop; }
     get ringRowSpacing() { return this.map.ringRowSpacing; }
     get ringLaneGap() { return this.map.ringLaneGap; }
     get ringPrefill() { return this.map.ringPrefill; }
     get ringHumanScale() { return this.map.ringHumanScale; }
     get ringFade() { return this.map.ringFade; }
+    get crowdMix() { return this.map.crowdMix ?? 32; }
+    get crowdJitter() { return this.map.crowdJitter ?? 1; }
 
     get ringSlotCount() { return this.map.ringSlotCount; }
     get ringRevolveSeconds() { return this.map.ringRevolveSeconds; }
@@ -1257,6 +1260,8 @@ export class Game extends Component {
     ringScale: number = 1;
     // lối ra [đầu, cuối] tính theo quãng đường trên Line3DRing, null = không có
     ringExit: number[] = null;
+    // Line3DRing SnakeLoop: nhiều lối ra, lối ra k dẫn tới slot k (this.slots[k])
+    ringExits: RingExit[] = [];
     // scale gốc của từng người trên ring (fade nhân vào đây)
     humanBaseScale = new Map<Human, number>();
     // editor: hẹn giờ xếp lại người sau khi Line3DRing dựng lại (0 = không có)
@@ -1266,9 +1271,18 @@ export class Game extends Component {
         return this.map?.kind == MapKind.Ring3D && !!this.line3DRing?.isValid && this.line3DRing.enabledInHierarchy;
     }
 
+    // Line3DRing SnakeLoop: vòng khép kín (ringSlots = các ô cố định quay vòng mãi, không có điểm cuối)
+    // + đường rắn là hàng chờ (snakeRows) chỉ đổ người vào khi có chỗ trống đi qua chỗ nhập vòng
+    snakeMode() {
+        return this.ringMode() && this.line3DRing.shape == RingShape.SnakeLoop;
+    }
+
     initRing() {
         this.ringSlots = [];
         this.ringSlotColors = [];
+        this.snakeRows = [];
+        this.snakeLastU = [];
+        this.crowdBag = [];
         this.humans = [];
         this.colorHumans = [];
         this.humanBaseScale.clear();
@@ -1279,7 +1293,8 @@ export class Game extends Component {
         if(!this.ringMode()) return;
         const road = this.line3DRing;
         // bề ngang đường = đúng 1 hàng humanPerRow người (mỗi người chiếm ringLaneGap) + 2 gờ
-        road.width = this.humanPerRow * this.ringLaneGap + 2 * road.rimWidth;
+        // SnakeLoop: thêm nửa làn cho đám đông đứng xô lệch không tràn ra ngoài mép đường
+        road.width = (this.humanPerRow + (this.snakeMode() ? 0.6 : 0)) * this.ringLaneGap + 2 * road.rimWidth;
         road.rebuild();
         if(road.totalLength <= 0) return;
         let c = road.node.getChildByName("RingHumans");
@@ -1299,6 +1314,10 @@ export class Game extends Component {
             road.node.off(Line3DRing.REBUILT, this.onRingRebuilt, this);
             road.node.on(Line3DRing.REBUILT, this.onRingRebuilt, this);
         }
+        if(this.snakeMode()) {
+            this.initSnakeRing();
+            return;
+        }
 
         const sp = Math.max(0.05, this.ringRowSpacing);
         const count = Math.max(1, Math.floor(road.totalLength / sp));
@@ -1309,6 +1328,7 @@ export class Game extends Component {
         this.exactSpawned = {};
         this.exactQuota = {};
         this.ringExit = road.getExitRange();
+        this.ringExits = road.getExits();
         this.finishedKey = '';
 
         this.resetSpawnSequence();
@@ -1944,6 +1964,304 @@ export class Game extends Component {
         return this.ringSlotColors[i];
     }
 
+    // ---- SnakeLoop: đám đông trên vòng khép kín + hàng chờ trên đường rắn ----
+    // Người luôn đi theo row (humanPerRow làn đứng ngang thẳng hàng), mỗi người trong row 1 màu riêng, trộn đều
+    // (bốc ngẫu nhiên từ túi trộn màu crowdMix, tránh trùng màu người bên cạnh / người phía trước).
+    // Vòng chia ô cố định (ringSlots: mỗi ô = 1 row cố định) quay vòng mãi, không có điểm cuối. Người đi qua lối ra k mà
+    // cùng màu xe ở slot k thì rời vòng lên xe, chỗ của người đó trống. Đường rắn: hàng chờ gồm các row đi liền nhau;
+    // ô có chỗ trống đi tới mốc nhập vòng thì người của row đầu hàng chờ cua vào lấp chỗ trống (cùng làn, không có thì
+    // làn gần nhất), row đầu hết người thì cả hàng chờ dồn lên 1 row, row mới sinh ở đầu đường rắn.
+    // Vòng kín người thì hàng chờ đứng yên (Idle, không vung tay).
+
+    // hàng chờ: các row ([0] = row đầu; humans[j] = người ở làn j, null = trống; q = quãng đường từ đầu đường rắn)
+    snakeRows: { humans: Human[], q: number }[] = [];
+    // u lần trước của từng ô trên vòng (biết ô vừa đi qua mốc nào)
+    snakeLastU: number[] = [];
+    // túi trộn màu: mỗi lượt bỏ vào humanPerRow người cùng màu (1 row theo chuỗi màu), bốc ngẫu nhiên từng người
+    crowdBag: number[] = [];
+    // xô lệch riêng của từng người (crowdJitter > 0): a = trước/sau, l = trái/phải, y = quay người (độ)
+    crowdJit = new Map<Human, { a: number, l: number, y: number }>();
+    // người vừa cua vào vòng, chưa đi hết 1 vòng -> chưa xét lên xe
+    crowdEntering = new Set<Human>();
+    // độ lệch còn lại lúc vừa nhảy vào ô trên vòng (d = trước/sau, l = trái/phải), giảm dần cho khỏi giật
+    crowdLag = new Map<Human, { d: number, l: number }>();
+    // thời gian đứng yên liên tục của người trên hàng chờ (đổi sang Idle trễ 1 chút cho khỏi nháy animation)
+    crowdStill = new Map<Human, number>();
+
+    initSnakeRing() {
+        const road = this.line3DRing;
+        const L = road.loopLength;
+        if(L <= 0) return;
+        const n = Math.max(1, Math.round(L / Math.max(0.05, this.ringRowSpacing)));
+        this.ringLoop = L;
+        this.ringProgress = 0;
+        this.ringSlots = [];
+        for(let i = 0; i < n; i++) {
+            let cell = new RingRow();
+            cell.slotIndex = i;
+            this.ringSlots.push(cell);
+        }
+        this.ringSlotColors = Array(n).fill(-1);
+        this.snakeLastU = Array(n).fill(-1);
+        this.snakeRows = [];
+        this.crowdBag = [];
+        this.crowdJit.clear();
+        this.crowdEntering.clear();
+        this.crowdLag.clear();
+        this.crowdStill.clear();
+        this.exactSpawned = {};
+        this.exactQuota = {};
+        this.ringExit = null;
+        this.ringExits = road.getExits();
+        this.finishedKey = '';
+        this.resetSpawnSequence();
+        // người có sẵn trên vòng: đổ từ ô cuối vòng (gần chỗ nhập vòng nhất) về
+        let fill = Math.round(n * Math.max(0, Math.min(1, this.ringPrefill)));
+        let prev: Human[] = [];
+        for(let i = n - 1; i >= 0 && fill > 0; i--, fill--) {
+            let row = this.makeCrowdRow(prev);
+            row.forEach((h, j) => h && this.putInCell(this.ringSlots[i], h, j));
+            if(!row.some(h => h)) break;
+            prev = row;
+        }
+        this.fillSnakeRows();
+        this.updateSnakeRing(0);
+    }
+
+    // màu của 1 row mới theo chuỗi màu như ring thường (exact đếm theo row = 1 ghế); hết màu thì undefined
+    nextCrowdRowColor(): number {
+        let color = this.nextRowColor();
+        if(color === undefined) return undefined;
+        if(this.spawnMode == SpawnMode.ColorLoop && this.exactLeft(color) <= 0) {
+            let ok = this.levelColors().filter(c => this.exactLeft(c) > 0 && this.weightOf(c) > 0);
+            if(!ok.length) return undefined;
+            color = ok[Math.floor(Math.random() * ok.length)];
+        }
+        if(this.isExact(color)) this.exactSpawned[color] = (this.exactSpawned[color] ?? 0) + 1;
+        return color;
+    }
+
+    // màu của 1 người mới: bốc ngẫu nhiên trong túi trộn màu, cố tránh các màu trong avoid (người bên cạnh / phía trước)
+    // crowdMix = 0 -> lấy theo thứ tự (cùng màu đi liền nhau)
+    nextCrowdColor(avoid: number[] = []): number {
+        const mix = Math.max(this.humanPerRow, Math.round(this.crowdMix));
+        while(this.crowdBag.length < mix) {
+            let c = this.nextCrowdRowColor();
+            if(c === undefined) break;
+            for(let k = 0; k < this.humanPerRow; k++) this.crowdBag.push(c);
+        }
+        const bag = this.crowdBag;
+        if(!bag.length) return undefined;
+        let i = 0;
+        if(this.crowdMix > 0) {
+            i = Math.floor(Math.random() * bag.length);
+            for(let t = 0; t < 12 && avoid.includes(bag[i]); t++) i = Math.floor(Math.random() * bag.length);
+        }
+        return bag.splice(i, 1)[0];
+    }
+
+    // 1 người mới của đám đông (chưa đặt vào đâu)
+    spawnCrowdHuman(avoid: number[] = []): Human {
+        let c = this.nextCrowdColor(avoid);
+        if(c === undefined) return null;
+        let h = this.spawnRingHuman(c);
+        if(!h) return null;
+        h.row = null;
+        const J = this.crowdJitter;
+        if(J > 0) {
+            const sp = this.ringLoop / Math.max(1, this.ringSlots.length), r = () => Math.random() * 2 - 1;
+            this.crowdJit.set(h, { a: r() * 0.25 * sp * J, l: r() * 0.2 * this.ringLaneGap * J, y: r() * 25 * J });
+        }
+        return h;
+    }
+
+    // 1 row mới đủ humanPerRow người, màu trộn: tránh trùng màu người bên trái và người cùng làn ở row phía trước (prev)
+    makeCrowdRow(prev: Human[] = []): Human[] {
+        let row: Human[] = [];
+        for(let j = 0; j < this.humanPerRow; j++) {
+            let avoid = [row[j - 1]?.color, prev[j]?.color].filter(c => c !== undefined) as number[];
+            row.push(this.spawnCrowdHuman(avoid));
+        }
+        return row;
+    }
+
+    putInCell(cell: RingRow, h: Human, lane: number) {
+        h.row = cell;
+        cell.humans.push(h);
+        cell.lanes.push(lane);
+        cell.color = h.color;
+    }
+
+    // sinh thêm row ở đầu đường rắn tới khi kín hàng chờ (row mới cách row cuối đúng 1 ô)
+    fillSnakeRows() {
+        const road = this.line3DRing;
+        if(road.loopStart <= 0) return;
+        const sp = this.ringLoop / this.ringSlots.length;
+        for(let k = 0; k < 500; k++) {
+            let tail = this.snakeRows[this.snakeRows.length - 1];
+            let q = tail ? tail.q - sp : road.snakeHold;
+            // chỉ sinh khi đầu đường rắn còn đủ 1 khoảng -> row mới không đè lên row cuối
+            if(q < -1e-4) break;
+            let humans = this.makeCrowdRow(tail?.humans);
+            if(!humans.some(h => h)) break;
+            let row = { humans, q: Math.max(0, q) };
+            this.snakeRows.push(row);
+            // đặt ngay: người mới lấy từ pool đang ở gốc node (giữa vòng), để tới frame sau mới đặt thì hiện 1 frame ở giữa vòng
+            humans.forEach((h, j) => h && this.placeCrowdHuman(h, row.q, j, 0, (row.q + 0.05) / 0.3));
+        }
+    }
+
+    // đặt 1 người tại quãng đường d (đường rắn -> vòng, quá cuối thì quay vòng) ở làn lane
+    placeCrowdHuman(h: Human, d: number, lane: number, dt: number, grow = 1) {
+        if(!h?.isValid) return;
+        const road = this.line3DRing, k = this.ringScale;
+        const jit = this.crowdJit.get(h);
+        let lag = this.crowdLag.get(h), ld = 0, ll = 0;
+        if(lag) {
+            const f = Math.exp(-Math.max(0, dt) * 8);
+            lag.d *= f;
+            lag.l *= f;
+            if(Math.abs(lag.d) < 1e-3 && Math.abs(lag.l) < 1e-3) this.crowdLag.delete(h);
+            ld = lag.d;
+            ll = lag.l;
+        }
+        let dd = road.wrapDistance(Math.max(0, d + ld + (jit?.a ?? 0)));
+        let pose = road.getLocalPose(dd);
+        let angle = toDegree(Math.atan2(pose.tangent.y, pose.tangent.x)) - 90 + (jit?.y ?? 0);
+        let off = (lane - (this.humanPerRow - 1) / 2) * this.ringLaneGap + ll + (jit?.l ?? 0);
+        h.node.setPosition(pose.pos.clone().add(pose.side.clone().multiplyScalar(off)).multiplyScalar(1 / k));
+        h.node.eulerAngles = v3(0, 0, angle);
+        let s = (this.humanBaseScale.get(h) ?? h.node.scale.x) * Math.max(0, Math.min(1, grow));
+        h.node.setScale(s, s, s);
+        if(dt <= 0) h.spin();
+    }
+
+    // người trên hàng chờ: chạy -> Run ngay, đứng yên > 0.15s -> Idle
+    setCrowdMoving(h: Human, moved: boolean, dt: number) {
+        if(EDITOR_NOT_IN_PREVIEW || !h?.isValid) return;
+        if(moved) {
+            this.crowdStill.set(h, 0);
+            if(!h.moving) h.setMoving(true);
+            return;
+        }
+        let t = (this.crowdStill.get(h) ?? 0) + dt;
+        this.crowdStill.set(h, t);
+        if(h.moving && t > 0.15) h.setMoving(false);
+    }
+
+    updateSnakeRing(dt: number) {
+        const road = this.line3DRing;
+        const L = this.ringLoop, n = this.ringSlots.length;
+        if(L <= 0 || !n) return;
+        const sp = L / n, v = this.ringSpeed, lanes = this.humanPerRow;
+        const start = road.loopStart, hold = road.snakeHold;
+        // chỗ trống tới mốc này đúng lúc row đầu hàng chờ (đứng ở hold) chạy tới chỗ bắt đầu vòng
+        const mark = L - (start - hold);
+        const live = dt > 0 && !this.lose;
+        this.ringProgress = (this.ringProgress + dt * v) % L;
+        this.ringSlots.forEach((cell, i) => {
+            let u = ((i * sp + this.ringProgress) % L + L) % L;
+            let last = this.snakeLastU[i];
+            this.snakeLastU[i] = u;
+            let wrapped = last >= 0 && u < last;
+            if(wrapped) cell.humans.forEach(h => this.crowdEntering.delete(h));
+            if(live && last >= 0 && cell.humans.length < lanes) {
+                let crossed = wrapped ? (mark > last || mark <= u) : (last < mark && mark <= u);
+                let head = this.snakeRows[0];
+                if(start > 0 && crossed && head && head.q >= hold - sp * 0.5) {
+                    for(let j = 0; j < lanes; j++) {
+                        if(cell.lanes.includes(j)) continue;
+                        // người cùng làn ở row đầu, không có thì người ở làn gần nhất
+                        let src = -1;
+                        for(let o = 0; o < lanes && src < 0; o++) {
+                            if(head.humans[j - o]) src = j - o;
+                            else if(head.humans[j + o]) src = j + o;
+                        }
+                        if(src < 0) break;
+                        let h = head.humans[src];
+                        head.humans[src] = null;
+                        this.putInCell(cell, h, j);
+                        this.crowdEntering.add(h);
+                        // nhảy từ chỗ đang đứng sang đúng chỗ trong ô -> giữ độ lệch rồi giảm dần
+                        let old = this.crowdLag.get(h);
+                        this.crowdLag.set(h, { d: (old?.d ?? 0) + head.q - (start + u - L), l: (old?.l ?? 0) + (src - j) * this.ringLaneGap });
+                        this.crowdStill.delete(h);
+                        if(!EDITOR_NOT_IN_PREVIEW && !h.moving) h.setMoving(true);
+                    }
+                    if(!head.humans.some(h => h)) this.snakeRows.shift();
+                } else if(start <= 0 && wrapped) {
+                    // không có đường rắn: ô qua điểm đầu vòng thì sinh người mới lấp chỗ trống luôn
+                    for(let j = 0; j < lanes; j++) {
+                        if(cell.lanes.includes(j)) continue;
+                        let h = this.spawnCrowdHuman();
+                        if(h) this.putInCell(cell, h, j);
+                    }
+                }
+            }
+            cell.humans.forEach((h, j) => {
+                let d = this.crowdEntering.has(h) ? start + u - L : start + u;
+                this.placeCrowdHuman(h, d, cell.lanes[j], dt);
+            });
+        });
+        // hàng chờ dồn lên theo row (row đầu tới hold, mỗi row cách row trước 1 ô)
+        this.snakeRows.forEach((row, idx) => {
+            let lim = idx == 0 ? hold : this.snakeRows[idx - 1].q - sp;
+            let moved = live && row.q < lim - 1e-4;
+            if(moved) row.q = Math.min(lim, row.q + v * dt);
+            row.humans.forEach((h, j) => {
+                if(!h) return;
+                this.setCrowdMoving(h, moved, dt);
+                // row mới sinh ở đầu đường rắn hiện dần
+                this.placeCrowdHuman(h, row.q, j, dt, (row.q + 0.05) / 0.3);
+            });
+        });
+        if(live) this.fillSnakeRows();
+    }
+
+    // quãng đường (local Line3DRing) của người thứ j trong ô i trên vòng, không tính xô lệch
+    crowdDis(i: number, j: number) {
+        const road = this.line3DRing;
+        return road.wrapDistance(road.loopStart + Math.max(0, this.snakeLastU[i]));
+    }
+
+    // người đi qua lối ra k mà cùng màu xe ở slot k (còn chỗ) -> rời vòng đi lên xe đó
+    checkCrowdExit() {
+        if(!this.ringExits.length) return;
+        const ok = (bus: Bus) => bus && bus.isValid && !bus.moving && bus.remain > 0 && !this.isGroupBus(bus);
+        if(!this.slots.some(s => ok(s.bus))) return;
+        this.ringSlots.forEach((cell, i) => {
+            for(let j = cell.humans.length - 1; j >= 0; j--) {
+                let h = cell.humans[j];
+                if(this.crowdEntering.has(h)) continue;
+                let d = this.crowdDis(i, j);
+                let k = this.ringExits.findIndex(e => d >= e.range[0] && d <= e.range[1]);
+                let bus = k >= 0 ? this.slots[k]?.bus : null;
+                if(!ok(bus) || bus.color != h.color) continue;
+                bus.remain--;
+                this.boardFromRing(h, bus, this.ringExits[k].end);
+            }
+        });
+    }
+
+    // 1 người rời ring đi lên xe (exitPos = điểm cuối lối ra, null = đi thẳng)
+    boardFromRing(h: Human, bus: Bus, exitPos: Vec3 = null) {
+        let s = this.humanBaseScale.get(h);
+        this.humanBaseScale.delete(h);
+        this.crowdJit.delete(h);
+        this.crowdEntering.delete(h);
+        this.crowdLag.delete(h);
+        this.crowdStill.delete(h);
+        this.removeHuman(h);
+        h.bus = bus;
+        h.pTween?.stop();
+        h.rTween?.stop();
+        Ulis.addToParent(h.node, this.getMovingHumanRoot());
+        if(s !== undefined) h.node.setScale(s, s, s);
+        bus.packing = true;
+        bus.pHumans = bus.pHumans.concat([h]);
+        this.moveHuman(h, bus, true, exitPos);
+    }
+
     // đổi quãng đường tính theo chiều chạy (0 = đầu vào) sang quãng đường trên Line3DRing (0 = point 0)
     ringPathDis(d: number) {
         return this.ringReverse ? this.line3DRing.totalLength - d : d;
@@ -1958,6 +2276,11 @@ export class Game extends Component {
 
     updateRing(dt: number) {
         if(!this.ringSlots.length || !this.ringContainer?.isValid) return;
+        if(this.snakeMode()) {
+            this.updateSnakeRing(dt);
+            if(dt > 0 && !this.lose) this.checkCrowdExit();
+            return;
+        }
         const road = this.line3DRing;
         const total = road.totalLength;
         const n = this.humanPerRow;
@@ -2027,9 +2350,10 @@ export class Game extends Component {
     // row đang đi qua lối ra: cùng màu với xe trong slot còn chỗ -> rời row đi lên xe
     checkRingExit() {
         if(!this.ringExit) return;
-        const [a, b] = this.ringExit;
-        let buses = this.slots.map(s => s.bus).filter(bus => bus && bus.isValid && !bus.moving && bus.remain > 0 && !this.isGroupBus(bus));
+        const ok = (bus: Bus) => bus && bus.isValid && !bus.moving && bus.remain > 0 && !this.isGroupBus(bus);
+        let buses = this.slots.map(s => s.bus).filter(ok);
         if(!buses.length) return;
+        const [a, b] = this.ringExit;
         this.ringSlots.forEach((row, i) => {
             if(!row || !row.humans.length) return;
             let d = this.ringPathDis(this.ringSlotDis(i));
@@ -2038,19 +2362,7 @@ export class Game extends Component {
             if(!bus) return;
             let take = row.humans.slice(0, Math.min(bus.remain, row.humans.length));
             bus.remain -= take.length;
-            take.forEach(h => {
-                let s = this.humanBaseScale.get(h);
-                this.humanBaseScale.delete(h);
-                this.removeHuman(h);
-                h.bus = bus;
-                h.pTween?.stop();
-                h.rTween?.stop();
-                Ulis.addToParent(h.node, this.getMovingHumanRoot());
-                if(s !== undefined) h.node.setScale(s, s, s);
-            });
-            bus.packing = true;
-            bus.pHumans = bus.pHumans.concat(take);
-            take.forEach(h => this.moveHuman(h, bus, true));
+            take.forEach(h => this.boardFromRing(h, bus));
             if(!row.humans.length) {
                 row.slotIndex = -1;
                 this.ringSlots[i] = null;
@@ -2061,6 +2373,12 @@ export class Game extends Component {
     // còn row nào trên ring cùng màu với xe đang chờ trong slot không (chưa được tính thua)
     ringCanBoard() {
         let need = new Set(this.slots.map(s => s.bus).filter(b => b && b.isValid && b.remain > 0 && !this.isGroupBus(b)).map(b => b.color as number));
+        if(this.snakeMode()) {
+            // SnakeLoop: còn người cùng màu trên vòng, hoặc vòng còn chỗ trống và người cùng màu đang ở hàng chờ
+            if(this.ringSlots.some(c => c.humans.some(h => need.has(h.color)))) return true;
+            let free = this.ringSlots.some(c => c.humans.length < this.humanPerRow);
+            return free && this.snakeRows.some(r => r.humans.some(h => h && need.has(h.color)));
+        }
         return this.ringSlots.some(r => r && r.humans.length && need.has(r.color));
     }
 
@@ -2068,6 +2386,17 @@ export class Game extends Component {
     // Map RingFeeder: người trên các row đang ở vùng chính diện.
     getFrontHumans(): Human[] {
         if(this.isFeeder()) return this.getFrontRows().reduce((acc, row) => acc.concat(row.humans), [] as Human[]);
+        if(this.snakeMode() && this.ringSlots.length) {
+            // SnakeLoop: người sắp tới (hoặc đang ở) 1 lối ra bất kỳ
+            const reach = 1.5;
+            let humans: Human[] = [];
+            this.ringSlots.forEach((cell, i) => cell.humans.forEach((h, j) => {
+                if(this.crowdEntering.has(h)) return;
+                let d = this.crowdDis(i, j);
+                if(this.ringExits.some(e => d >= e.range[0] - reach && d <= e.range[1])) humans.push(h);
+            }));
+            return humans;
+        }
         if(!this.ringExit || !this.ringSlots.length) return [];
         const [a, b] = this.ringExit;
         const reach = this.line3DRing.totalLength * 0.25;
@@ -3224,7 +3553,6 @@ export class Game extends Component {
 
     loseCheckTween: Tween<any> = null;
 
-    // fromRing: người vừa rời lối ra của ring -> đi qua các exitPoints (nếu có) rồi vào xe
     getMovingHumanRoot(): Node {
         if(!this.movingHumanRoot?.isValid) {
             this.movingHumanRoot = new Node("MovingHumans");
@@ -3240,7 +3568,9 @@ export class Game extends Component {
         return this.movingHumanRoot;
     }
 
-    moveHuman(human: Human, bus: Bus, fromRing: boolean = false) {
+    // fromRing: người vừa rời lối ra của ring -> đi qua các exitPoints (nếu có) rồi vào xe
+    // exitPos: cuối ống ra riêng của slot (world, Line3DRing SnakeLoop) -> đi tới đó thay cho exitPoints
+    moveHuman(human: Human, bus: Bus, fromRing: boolean = false, exitPos: Vec3 = null) {
         human.setMoving(true);
         // Ở ring mode, node Human gốc chỉ là template và đang inactive. Chuyển người từ
         // RingHumans sang node đó sẽ làm họ biến mất ngay khi bước ra khỏi ring. Dùng một root
@@ -3249,7 +3579,9 @@ export class Game extends Component {
         if(human.node.parent != movingParent) Ulis.addToParent(human.node, movingParent);
         human.node.eulerAngles = v3(0, 0, human.node.eulerAngles.z);
         let points: Vec3[] = [];
-        if(fromRing) {
+        if(fromRing && exitPos) {
+            points.push(movingParent.inverseTransformPoint(v3(), exitPos));
+        } else if(fromRing) {
             this.exitPoints.forEach(n => {
                 if(n?.isValid) points.push(movingParent.inverseTransformPoint(v3(), n.worldPosition));
             });
@@ -3384,6 +3716,8 @@ export class Game extends Component {
             if(!this.isValid || !this.line3DRing?.isValid) return;
             // vị trí ô tính theo tỉ lệ totalLength nên chỉ cần lấy lại lối ra rồi xếp lại theo đường mới
             this.ringExit = this.line3DRing.getExitRange();
+            this.ringExits = this.line3DRing.getExits();
+            if(this.snakeMode()) this.ringLoop = this.line3DRing.loopLength;
             this.updateRing(0);
             (globalThis as any).cce?.Engine?.repaintInEditMode?.();
         }, 150) as any;

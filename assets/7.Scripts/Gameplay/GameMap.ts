@@ -49,6 +49,10 @@ export class GameMap extends Component {
     ringHumanScale: number = 1.2;
     @property({ group: G_RING3D, visible() { return this.kind == MapKind.Ring3D; }, tooltip: "Quãng đường (local Line3DRing) mà row thu nhỏ dần ở cuối đường và hiện dần ở đầu vào khi quay vòng.\n0 = biến mất / hiện ra tức thì." })
     ringFade: number = 0.6;
+    @property({ group: G_RING3D, min: 0, visible() { return this.kind == MapKind.Ring3D; }, tooltip: "SnakeLoop: độ trộn màu của đám đông.\nMỗi lượt lấy màu như 1 row (humanPerRow người cùng màu) bỏ vào 1 túi ~crowdMix người rồi bốc ngẫu nhiên từng người -> người lẫn lộn màu.\n0 = không trộn (người cùng màu đi liền nhau theo row)." })
+    crowdMix: number = 32;
+    @property({ group: G_RING3D, range: [0, 1, 0.05], slide: true, visible() { return this.kind == MapKind.Ring3D; }, tooltip: "SnakeLoop: độ lộn xộn chỗ đứng của từng người (xô lệch trước/sau, trái/phải, quay người).\n0 = đứng thẳng hàng." })
+    crowdJitter: number = 1;
 
     @property({ group: G_MAP, tooltip: "Chiều chạy của ring:\n- Ring3D: bật = từ point cuối về point 0, tắt = từ point 0 tới point cuối.\n- RingFeeder: đảo chiều quay vòng ring." })
     ringReverse: boolean = true;
