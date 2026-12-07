@@ -1,0 +1,72 @@
+// Ảnh chụp sẵn các xe đang đứng yên (BusImpostor.ts).
+// Tấm phẳng nằm sát mặt bãi xe, lấy màu theo đúng vị trí pixel trên màn hình (camera chụp nhìn đúng 1 vùng của WCam)
+// nên khớp từng pixel với xe 3D. Ghi độ sâu ở mặt bãi: xe 3D đang chạy vẫn đè lên trên.
+// Ảnh chụp gấp 2 lần độ phân giải: điểm giữa pixel màn hình rơi đúng giữa 2x2 texel -> lọc tuyến tính = trung bình 4 mẫu
+// (khử răng cưa như MSAA). Ảnh có nền (0,0,0,0) nên sau khi gộp là màu nhân sẵn alpha -> trộn ONE / ONE_MINUS_SRC_ALPHA.
+// Ảnh đã qua tone mapping / gamma lúc chụp -> trả màu nguyên, không qua CCFragOutput nữa.
+CCEffect %{
+  techniques:
+  - name: transparent
+    passes:
+    - vert: impostor-vs:vert
+      frag: impostor-fs:frag
+      rasterizerState:
+        cullMode: none
+      depthStencilState:
+        depthTest: true
+        depthWrite: true
+      blendState:
+        targets:
+        - blend: true
+          blendSrc: one
+          blendDst: one_minus_src_alpha
+          blendSrcAlpha: one
+          blendDstAlpha: one_minus_src_alpha
+      properties:
+        mainTexture: { value: grey }
+        rect: { value: [0, 0, 1, 1], editor: { tooltip: 'xy = tâm vùng chụp (ndc màn hình), zw = màn hình / vùng chụp (BusImpostor.ts gán)' } }
+        params: { value: [0.002, 0, 0, 0], editor: { tooltip: 'x = ngưỡng alpha (dưới ngưỡng bỏ pixel), y = 1 thì lật dọc ảnh' } }
+}%
+
+CCProgram impostor-vs %{
+  precision highp float;
+  #include <legacy/input>
+  #include <builtin/uniforms/cc-global>
+  #include <legacy/decode-base>
+  #include <legacy/local-batch>
+
+  out vec4 v_clip;
+
+  vec4 vert () {
+    vec4 position;
+    CCVertInput(position);
+
+    mat4 matWorld;
+    CCGetWorldMatrix(matWorld);
+
+    vec4 pos = cc_matProj * (cc_matView * matWorld) * position;
+    v_clip = pos;
+    return pos;
+  }
+}%
+
+CCProgram impostor-fs %{
+  precision highp float;
+
+  in vec4 v_clip;
+  uniform sampler2D mainTexture;
+
+  uniform Constant {
+    vec4 rect;
+    vec4 params;
+  };
+
+  vec4 frag () {
+    vec2 uv = (v_clip.xy / v_clip.w - rect.xy) * rect.zw * 0.5 + 0.5;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) discard;
+    if (params.y > 0.5) uv.y = 1.0 - uv.y;
+    vec4 c = texture(mainTexture, uv);
+    if (c.a < params.x) discard;
+    return c;
+  }
+}%

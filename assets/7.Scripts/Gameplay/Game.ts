@@ -1,6 +1,7 @@
-import { _decorator, Animation, Camera, CCInteger, CCObject, color, Color, Component, director, Enum, EventKeyboard, EventTouch, ImageAsset, Input, input, instantiate, KeyCode, Label, Layers, Mat4, Material, misc, MeshRenderer, Node, ParticleSystem, quat, Quat, rect, Sprite, SpriteFrame, sys, Texture2D, toDegree, toRadian, Tween, tween, UIOpacity, UITransform, UIRenderer, v2, view, v3, Vec2, Vec3 } from 'cc';
+import { _decorator, Animation, Camera, CCInteger, CCObject, color, Color, Component, director, EffectAsset, Enum, EventKeyboard, EventTouch, ImageAsset, Input, input, instantiate, KeyCode, Label, Layers, Mat4, Material, misc, MeshRenderer, Node, ParticleSystem, quat, Quat, rect, Sprite, SpriteFrame, sys, Texture2D, toDegree, toRadian, Tween, tween, UIOpacity, UITransform, UIRenderer, v2, view, v3, Vec2, Vec3 } from 'cc';
 import { Mats } from '../Misc/Mats';
 import { Bus } from './Bus';
+import { BusImpostor } from './BusImpostor';
 import { EDITOR, EDITOR_NOT_IN_PREVIEW,} from 'cc/env';
 import { ui } from '../Manager/UI';
 import Ulis, { cEasing, nearestAngle, rect3, Rect3, splitSum } from '../Misc/Ulis';
@@ -270,6 +271,11 @@ export class Game extends Component {
 
     @property({ group: G_LOOK, tooltip: "Kiểu hiển thị người:\n- Bật: sprite 2D (nhẹ, hợp playable nhiều người).\n- Tắt: model 3D có animation + bóng.\nĐổi xong cần mở lại scene / chạy lại để người được sinh lại." })
     human2D: boolean = false;
+    @property({ group: G_LOOK, tooltip: "Chụp các xe đang đứng yên thành 1 ảnh lúc vào game: WCam chỉ vẽ 1 tấm phẳng thay cho cả bãi xe 3D (bớt ~370k tam giác mỗi frame).\n- Xe bị bấm / bị va thì thành xe 3D để chạy, ảnh tự chụp lại.\n- Tắt: vẽ mọi xe 3D như cũ (để so sánh)." })
+    bakeBuses: boolean = true;
+    @property({ group: G_LOOK, type: EffectAsset, visible() { return this.bakeBuses; }, tooltip: "Shader của tấm ảnh xe (8.Models/Shaders/BusImpostor.effect)." })
+    busImpostorEffect: EffectAsset = null;
+    busImpostor: BusImpostor = null;
     @property({ group: G_TOOL, tooltip: "Chế độ chỉnh level khi chạy preview (không dùng khi build thật):\n- Bấm xe để xoay thay vì cho xe chạy.\n- Phím A: đổi kiểu xoay (180° → 90° → góc thường).\n- Phím Space: lưu BusData (như Save Bus Data, nhưng chỉ in ra console)." })
     tool: boolean = false;
 
@@ -398,6 +404,17 @@ export class Game extends Component {
         this.humanMats = mats[1].mats;
         this.buses.forEach(b => b.setColor());
         this.humans.forEach(h => h.setColor());
+        this.busImpostor?.refresh();
+    }
+
+    // chụp xe đứng yên thành 1 ảnh (BusImpostor). Thiếu shader / camera thì vẽ xe 3D như cũ.
+    initBusImpostor() {
+        if(!this.bakeBuses) return;
+        if(!this.busImpostorEffect) { console.warn("Game: bật Bake Buses nhưng chưa gán Bus Impostor Effect -> vẽ xe 3D như cũ"); return; }
+        const cam = ui?.wCamera ?? director.getScene()?.getComponentsInChildren(Camera).find(c => c.node.name == "WCam");
+        if(!cam) return;
+        const imp = this.getComponent(BusImpostor) ?? this.addComponent(BusImpostor);
+        if(imp.setup(cam, this.bus, this.busImpostorEffect, this.buses)) this.busImpostor = imp;
     }
     
     
@@ -776,6 +793,7 @@ export class Game extends Component {
         
         if(!EDITOR_NOT_IN_PREVIEW) {
             this.initTaps();
+            this.initBusImpostor();
             setTimeout(() => {
                 // anim "Human" chỉ làm sprite 2D nhún -> không dùng sprite 2D thì không chạy (đỡ 448 anim mỗi frame)
                 if(this.human2D) this.humans.forEach(h => {
@@ -3221,6 +3239,8 @@ export class Game extends Component {
 
     // silent: chỉ tính box.obstascles (dùng khi Save Bus Data) — không xoay xe tool, không phát tiếng.
     onBox(box: Bus, silent: boolean = false) {
+        // xe bị bấm luôn chuyển động (chạy / va / rung / xoay ở tool) -> ra khỏi ảnh chụp, thành xe 3D
+        if(!silent) this.busImpostor?.makeLive(box);
 
         if(this.tool && !silent) {
             this.onTool(box);
@@ -3517,6 +3537,8 @@ export class Game extends Component {
 
     onObstacle(box: Bus, obstacle: Bus, nearest: Vec3, rootNearest: Vec3) {
         this.checkTut();
+        // xe bị va sẽ rung -> thành xe 3D
+        if(obstacle) this.busImpostor?.makeLive(obstacle);
         box.moving = true;
         let dpos = box.node.getWorldPosition();
         let root = box.node.getWorldPosition();
