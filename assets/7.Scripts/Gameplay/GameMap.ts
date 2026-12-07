@@ -53,6 +53,8 @@ export class GameMap extends Component {
     crowdMix: number = 32;
     @property({ group: G_RING3D, range: [0, 1, 0.05], slide: true, visible() { return this.kind == MapKind.Ring3D; }, tooltip: "SnakeLoop: độ lộn xộn chỗ đứng của từng người (xô lệch trước/sau, trái/phải, quay người).\n0 = đứng thẳng hàng." })
     crowdJitter: number = 1;
+    @property({ group: G_RING3D, visible() { return this.kind == MapKind.Ring3D; }, tooltip: "SnakeLoop: dời cả đám đông xuống dưới màn hình (local -Y của Line3DRing) cho khối người nằm giữa đường.\n- Map nghiêng nên thân người đứng thẳng nhìn như bị đẩy lên trên nửa chiều cao người, chân thì vẫn ở giữa đường.\n- 0 = chân đúng giữa đường; lớn quá thì hàng người dưới cùng giẫm lên gờ." })
+    crowdShift: number = 0.15;
 
     @property({ group: G_MAP, tooltip: "Chiều chạy của ring:\n- Ring3D: bật = từ point cuối về point 0, tắt = từ point 0 tới point cuối.\n- RingFeeder: đảo chiều quay vòng ring." })
     ringReverse: boolean = true;

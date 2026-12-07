@@ -217,6 +217,7 @@ export class Game extends Component {
     get ringFade() { return this.map.ringFade; }
     get crowdMix() { return this.map.crowdMix ?? 32; }
     get crowdJitter() { return this.map.crowdJitter ?? 1; }
+    get crowdShift() { return this.map.crowdShift ?? 0; }
 
     get ringSlotCount() { return this.map.ringSlotCount; }
     get ringRevolveSeconds() { return this.map.ringRevolveSeconds; }
@@ -2129,7 +2130,10 @@ export class Game extends Component {
         let pose = road.getLocalPose(dd);
         let angle = toDegree(Math.atan2(pose.tangent.y, pose.tangent.x)) - 90 + (jit?.y ?? 0);
         let off = (lane - (this.humanPerRow - 1) / 2) * this.ringLaneGap + ll + (jit?.l ?? 0);
-        h.node.setPosition(pose.pos.clone().add(pose.side.clone().multiplyScalar(off)).multiplyScalar(1 / k));
+        let p = pose.pos.clone().add(pose.side.clone().multiplyScalar(off));
+        // map nghiêng: thân người nhô lên trên màn hình -> dời chân xuống 1 chút cho khối người nằm giữa đường
+        p.y -= this.crowdShift;
+        h.node.setPosition(p.multiplyScalar(1 / k));
         h.node.eulerAngles = v3(0, 0, angle);
         let s = (this.humanBaseScale.get(h) ?? h.node.scale.x) * Math.max(0, Math.min(1, grow));
         h.node.setScale(s, s, s);
