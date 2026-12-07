@@ -3680,6 +3680,11 @@ export class Game extends Component {
                         human.moving = false;
                         this.movingHumans.splice(this.movingHumans.indexOf(human), 1);
                         bus.checkReady();
+                        // đã thu về scale 0 nhưng vẫn bật thì vẫn vẽ (đủ tam giác), vẫn chạy animation tới lúc xe rời đi.
+                        // Về cuối game nhiều slot cùng đón khách -> hàng trăm người "tàng hình" như vậy -> tụt fps.
+                        // Tắt hẳn node (xe vẫn giữ trong bus.humans để đếm; xe rời đi thì bị huỷ cùng xe).
+                        human.anim?.stop();
+                        human.node.active = false;
                         bus.pHumans.splice(bus.pHumans.indexOf(human), 1);
                         if(bus.pHumans.length == 0) {
                             bus.packing = false;
