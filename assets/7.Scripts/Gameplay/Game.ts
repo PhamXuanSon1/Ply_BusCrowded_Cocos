@@ -2171,13 +2171,20 @@ export class Game extends Component {
                 if(start > 0 && crossed && head && head.q >= hold - sp * 0.5) {
                     for(let j = 0; j < lanes; j++) {
                         if(cell.lanes.includes(j)) continue;
+                        // row đầu hết người: bỏ row đó, lấy tiếp ở row kế (đang dồn lên ngay sau) -> ô luôn được lấp đủ,
+                        // không thì ô đi qua mốc với chỗ trống và phải chờ hết 1 vòng mới được lấp
+                        while(head && !head.humans.some(h => h)) {
+                            this.snakeRows.shift();
+                            head = this.snakeRows[0];
+                            if(head && head.q < hold - sp * 1.5) head = null;
+                        }
+                        if(!head) break;
                         // người cùng làn ở row đầu, không có thì người ở làn gần nhất
                         let src = -1;
                         for(let o = 0; o < lanes && src < 0; o++) {
                             if(head.humans[j - o]) src = j - o;
                             else if(head.humans[j + o]) src = j + o;
                         }
-                        if(src < 0) break;
                         let h = head.humans[src];
                         head.humans[src] = null;
                         this.putInCell(cell, h, j);
@@ -2188,7 +2195,7 @@ export class Game extends Component {
                         this.crowdStill.delete(h);
                         if(!EDITOR_NOT_IN_PREVIEW && !h.moving) h.setMoving(true);
                     }
-                    if(!head.humans.some(h => h)) this.snakeRows.shift();
+                    if(head && !head.humans.some(h => h) && head === this.snakeRows[0]) this.snakeRows.shift();
                 } else if(start <= 0 && wrapped) {
                     // không có đường rắn: ô qua điểm đầu vòng thì sinh người mới lấp chỗ trống luôn
                     for(let j = 0; j < lanes; j++) {
