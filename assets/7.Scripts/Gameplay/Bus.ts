@@ -206,8 +206,9 @@ export class Bus extends PoolMember {
         if(r < 0) r = 0;
         if(this.label) this.label.string = r + "";
         if(r == 0) {
-            this.spawnScore();
             this.showLabel(false);
+            // tắt Brain (Game.useBrain) thì không bay số +amount vào ô Brain
+            if(gm.useBrain) this.spawnScore();
         }
     }
 

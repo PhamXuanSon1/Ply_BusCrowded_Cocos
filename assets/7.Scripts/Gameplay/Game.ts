@@ -10,7 +10,7 @@ import { Slot } from './Slot';
 import { Bound } from './Bound';
 import { Human } from './Human';
 import { pm } from '../Pool/PoolManager';
-import { PoolType } from '../Pool/PoolMember';
+import { PoolMember, PoolType } from '../Pool/PoolMember';
 import { BusData, CachedPaths, Colors, ColorType, HumanData, LinearHumanData, ObstacleData } from './Data';
 import { findNearestColor, getPixel, readImagePixels, SandSimulationChunked, savePNG } from '../Sand/SandSimulation';
 import { AStar, getNeightbors } from '../Misc/AStar';
@@ -800,6 +800,24 @@ export class Game extends Component {
     }
 
     score: number = 0;
+
+    @property
+    private _useBrain: boolean = true;
+    @property({ group: G_STORE, tooltip: "Dùng ô Brain (điểm IQ) hay không.\n- Bật: hiện ô Brain; mỗi xe đầy khách bay số +Amount từ xe vào ô và cộng điểm.\n- Tắt: ẩn cả node Brain, không bay số +Amount nữa.\nĐổi trong editor là node Brain bật / tắt theo luôn, nhớ lưu scene." })
+    get useBrain() { return this._useBrain; }
+    set useBrain(v: boolean) {
+        this._useBrain = v;
+        this.applyBrain();
+    }
+
+    // bật / tắt node Brain theo useBrain. Bật lại thì hiện cả ô (node con), trừ node mẫu của pool (Score) luôn để tắt
+    applyBrain() {
+        const brain = this.brain ?? this.node.getChildByName("Brain");
+        if(!brain) return;
+        brain.active = this._useBrain;
+        if(this._useBrain) brain.children.forEach(c => { if(!c.getComponent(PoolMember)) c.active = true; });
+    }
+
     @property({ group: G_STORE, tooltip: "Số IQ cộng thêm mỗi khi 1 xe đầy khách (cũng là số bay lên từ xe vào ô Brain)." })
     amount: number = 2;
     @property({ group: G_STORE, tooltip: "Chữ đứng trước số điểm trong ô Brain (ô không có hình bộ não thì ghi rõ là IQ).\nVD 'IQ = ' -> hiện 'IQ = 8'. Để trống = chỉ hiện số." })
@@ -825,6 +843,7 @@ export class Game extends Component {
         this.sand = this.node.getChildByName("Sand");
         this.brain = this.node.getChildByName("Brain");
         this.brainText = this.brain.getComponentInChildren(Label);
+        this.applyBrain();
         this.showScore();
         this.linear = this.node.getChildByName("Linear");
         this.map = this.findMap();

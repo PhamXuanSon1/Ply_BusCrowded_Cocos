@@ -53245,8 +53245,7 @@
     "instance": {
       "__id__": 3279
     },
-    "targetOverrides": [],
-    "nestedPrefabInstanceRoots": null
+    "targetOverrides": []
   },
   {
     "__type__": "cc.PrefabInstance",
@@ -53399,7 +53398,7 @@
         "__id__": 3297
       }
     ],
-    "_active": true,
+    "_active": false,
     "_components": [
       {
         "__id__": 3306
@@ -54245,6 +54244,7 @@
     "spotGlow": 0.2,
     "spotGlowAlpha": 0.6,
     "introDimNodes": [],
+    "_useBrain": false,
     "amount": 2,
     "scorePrefix": "IQ = ",
     "_id": "a1LryYXABJvZIL5ujU1F9u"
