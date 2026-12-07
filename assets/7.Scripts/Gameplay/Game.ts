@@ -1482,6 +1482,8 @@ export class Game extends Component {
         let h = pm.spawnType<Human>(PoolType.Human);
         if(!h) return null;
         h.init(color, v2(), 0);
+        // người trên vòng / hàng chờ luôn dùng anim baked -> bỏ node xương thừa cho nhẹ CPU
+        if(!EDITOR_NOT_IN_PREVIEW) h.stripBones();
         h.node.parent = this.ringContainer;
         h.node._objFlags = CCObject.Flags.DontSave;
         this.humanBaseScale.set(h, h.node.scale.x);
@@ -3678,13 +3680,13 @@ export class Game extends Component {
                     })
                     .call(() => {
                         human.moving = false;
-                        this.movingHumans.splice(this.movingHumans.indexOf(human), 1);
-                        bus.checkReady();
                         // đã thu về scale 0 nhưng vẫn bật thì vẫn vẽ (đủ tam giác), vẫn chạy animation tới lúc xe rời đi.
                         // Về cuối game nhiều slot cùng đón khách -> hàng trăm người "tàng hình" như vậy -> tụt fps.
                         // Tắt hẳn node (xe vẫn giữ trong bus.humans để đếm; xe rời đi thì bị huỷ cùng xe).
                         human.anim?.stop();
                         human.node.active = false;
+                        this.movingHumans.splice(this.movingHumans.indexOf(human), 1);
+                        bus.checkReady();
                         bus.pHumans.splice(bus.pHumans.indexOf(human), 1);
                         if(bus.pHumans.length == 0) {
                             bus.packing = false;

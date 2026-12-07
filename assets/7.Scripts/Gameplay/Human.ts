@@ -1,4 +1,4 @@
-import { _decorator, Animation, color, Component, Enum, MeshRenderer, Node, NodeSpace, Quat, RenderRoot2D, SkeletalAnimation, Sprite, toRadian, tween, Tween, v2, v3, Vec2, Vec3 } from 'cc';
+import { _decorator, Animation, color, Component, Enum, MeshRenderer, Node, NodeSpace, Quat, RenderRoot2D, SkeletalAnimation, SkinnedMeshRenderer, Sprite, toRadian, tween, Tween, v2, v3, Vec2, Vec3 } from 'cc';
 import { PoolMember } from '../Pool/PoolMember';
 import { ColorType } from './Data';
 import { gm } from './Game';
@@ -71,6 +71,19 @@ export class Human extends PoolMember {
 
         this.am = this.node.children[1].getComponentInChildren(Animation);
         this.set2D(false);
+    }
+
+    // Animation baked lấy tư thế từ texture đã bake sẵn, không đọc / ghi node xương (DeformationSystem, ~19 node / người).
+    // Mỗi frame người di chuyển, engine vẫn phải đánh dấu lại cả cây xương -> với vài trăm người là vài ms CPU.
+    // Chỉ bỏ khi chắc chắn không cần xương: đang baked và không có socket. Người cần anim real-time (HumanGroup makeLive) đừng gọi.
+    bonesStripped: boolean = false;
+    stripBones() {
+        if(this.bonesStripped || !this.anim?.useBakedAnimation || this.anim.sockets?.length) return;
+        const skin = this.anim.getComponentInChildren(SkinnedMeshRenderer);
+        const bones = skin?.node.parent?.getChildByName("DeformationSystem");
+        if(!bones) return;
+        bones.destroy();
+        this.bonesStripped = true;
     }
 
     // node chứa RenderRoot2D của sprite 2D (Misc/2D). Batcher2D duyệt mọi RenderRoot2D đang bật mỗi frame
