@@ -484,7 +484,7 @@ export class Line3DRing extends Component {
                 const endCap = (o: Vec3, i: Vec3, dir: Vec3) => {
                     cap(o, i, dir);
                     const e = dir.clone().multiplyScalar(0.002), o2 = o.clone().add(e), i2 = i.clone().add(e);
-                    quad(up(o2, -depth), up(i2, -depth), i2, o2, sideColor, dir);
+                    quad(up(o2, -depth), up(i2, -depth), i2, o2, this.roadColor, UPN);
                 };
                 if (!closed) {
                     if (keep[0]) endCap(O[0], I[0], new Vec3(pts[0].x - pts[1].x, pts[0].y - pts[1].y, 0).normalize());
@@ -497,7 +497,8 @@ export class Line3DRing extends Component {
             const a = Lr.pts[Lr.pts.length - 2], b = Lr.pts[Lr.pts.length - 1];
             const f = new Vec3(b.x - a.x, b.y - a.y, 0).normalize(), s = new Vec3(-f.y, f.x, 0).multiplyScalar(Lr.w / 2);
             const l = b.clone().add(s), rr = b.clone().subtract(s);
-            quad(up(l, -depth), up(rr, -depth), rr, l, sideColor, f);
+            // cùng màu + cùng độ sáng với lòng đường -> không thành 1 vạch sáng chạy ngang dưới các hộp
+            quad(up(l, -depth), up(rr, -depth), rr, l, this.roadColor, UPN);
         }
         this.applyMesh(positions, normals, colors, indices);
     }
