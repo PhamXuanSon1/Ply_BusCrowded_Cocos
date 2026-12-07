@@ -2810,7 +2810,10 @@ export class Game extends Component {
         let box: Bus = null;
         let bestDist = Infinity;
         this.buses.forEach(b => {
-            let [mn, mx] = b.getPickBox();
+            if(!b?.isValid) return;
+            let pick = b.getPickBox();
+            if(!pick) return;
+            let [mn, mx] = pick;
             let o = b.node.inverseTransformPoint(v3(), rayOrigin);
             let d = b.node.inverseTransformPoint(v3(), rayOrigin.clone().add(rayDir)).subtract(o);
             let hit = Ulis.rayBox(o, d, mn, mx);
@@ -2868,6 +2871,7 @@ export class Game extends Component {
         Quat.invert(invRot, invRot);
         up = Vec3.transformQuat(v3(), up, invRot);
 
+        this.buses = this.buses.filter(b => b?.isValid);
         let buses = this.buses.filter(b => b != box);
         let z: Number[] = [];
         let index = 0;
@@ -2983,6 +2987,8 @@ export class Game extends Component {
         let up = box.node.up.clone().normalize();
         let root = box.node.getWorldPosition();
         root = this.bound.node.inverseTransformPoint(v3(), root);
+        // xe ở cột sát mép màn hình nằm ngoài 4 điểm biên -> tia chạy không cắt biên, xe đứng im. Nới biên ra cho bao được xe.
+        this.bound.expandToFit(root, 0.5);
         const invRot = this.bound.node.getWorldRotation();
         Quat.invert(invRot, invRot);
         up = Vec3.transformQuat(v3(), up, invRot);
@@ -3036,7 +3042,9 @@ export class Game extends Component {
         });
 
         if(points.length == 0) {
-            console.log("No bound");
+            // không tìm được đường: trả slot lại, nếu không người trên ring sẽ lên "xe ma" đang đứng im giữa bãi
+            console.warn("No bound", box.node.name);
+            box.setSlot(null);
         } else {
             nearest = Ulis.getWpos(nearest, this.bound.node);
             this.onBound(box, nearest, node, node2, top);

@@ -135,18 +135,25 @@ export class Bus extends PoolMember {
     pickMax: Vec3 = null;
     getPickBox() {
         if(!this.pickMin) {
-            let body = this.box?.getChildByName("Color")?.getComponent(MeshRenderer);
-            let s = body?.mesh?.struct;
-            if(s?.minPosition && s?.maxPosition) {
+            // ưu tiên mesh Color của thân xe; xe không có Color (prefab khác) thì gộp mọi mesh trong Box / xe
+            let color = this.box?.getChildByName("Color")?.getComponent(MeshRenderer);
+            let bodies = color?.mesh?.struct?.minPosition ? [color]
+                : (this.box ?? this.node).getComponentsInChildren(MeshRenderer).filter(m => m.mesh?.struct?.minPosition && m.mesh?.struct?.maxPosition);
+            if(bodies.length) {
                 this.pickMin = v3(Infinity, Infinity, Infinity);
                 this.pickMax = v3(-Infinity, -Infinity, -Infinity);
-                for(let i = 0; i < 8; i++) {
-                    let p = v3(i & 1 ? s.maxPosition.x : s.minPosition.x, i & 2 ? s.maxPosition.y : s.minPosition.y, i & 4 ? s.maxPosition.z : s.minPosition.z);
-                    p = this.node.inverseTransformPoint(v3(), Vec3.transformMat4(v3(), p, body.node.worldMatrix));
-                    Vec3.min(this.pickMin, this.pickMin, p);
-                    Vec3.max(this.pickMax, this.pickMax, p);
+                for(const body of bodies) {
+                    let s = body.mesh.struct;
+                    for(let i = 0; i < 8; i++) {
+                        let p = v3(i & 1 ? s.maxPosition.x : s.minPosition.x, i & 2 ? s.maxPosition.y : s.minPosition.y, i & 4 ? s.maxPosition.z : s.minPosition.z);
+                        p = this.node.inverseTransformPoint(v3(), Vec3.transformMat4(v3(), p, body.node.worldMatrix));
+                        Vec3.min(this.pickMin, this.pickMin, p);
+                        Vec3.max(this.pickMax, this.pickMax, p);
+                    }
                 }
             } else {
+                // center / size trong prefab có thể là null -> không cache, trả null để Game bỏ qua xe này
+                if(!this.center || !this.size || this.size.lengthSqr() < 1e-8) return null;
                 this.pickMin = this.center.clone().subtract(this.size.clone().multiplyScalar(0.5));
                 this.pickMax = this.center.clone().add(this.size.clone().multiplyScalar(0.5));
             }

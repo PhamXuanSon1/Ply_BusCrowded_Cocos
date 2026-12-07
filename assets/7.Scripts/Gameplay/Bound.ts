@@ -22,6 +22,25 @@ export class Bound extends Component {
         this.points = meshes.map((m) => m.node);
     }
 
+    /**
+     * Nới cạnh trái / phải / dưới của đường biên (local của node Bound) cho bao được điểm p (local) + margin.
+     * Chỉ nới ra, không thu vào. Xe ở sát mép màn hình (ngoài 4 điểm biên) bấm vào vẫn tìm được đường chạy lên slot.
+     * Thứ tự điểm: 0 trên-trái, 1 dưới-trái, 2 dưới-phải, 3 trên-phải.
+     */
+    expandToFit(p: Vec3, margin: number) {
+        if(this.points.length < 4) return;
+        const loc = this.points.map(n => this.node.inverseTransformPoint(v3(), n.getWorldPosition()));
+        const move = (i: number, x: number, y: number) => {
+            loc[i].x = x;
+            loc[i].y = y;
+            this.points[i].setWorldPosition(Vec3.transformMat4(v3(), loc[i], this.node.worldMatrix));
+        };
+        const left = Math.min(loc[0].x, loc[1].x), right = Math.max(loc[2].x, loc[3].x), bottom = Math.min(loc[1].y, loc[2].y);
+        if(p.x - margin < left) { move(0, p.x - margin, loc[0].y); move(1, p.x - margin, loc[1].y); }
+        if(p.x + margin > right) { move(2, p.x + margin, loc[2].y); move(3, p.x + margin, loc[3].y); }
+        if(p.y - margin < bottom) { move(1, loc[1].x, p.y - margin); move(2, loc[2].x, p.y - margin); }
+    }
+
     getBoxes() {
         return [this.leftBox, this.rightBox, this.topBox, this.bottomBox];
         // let boxes: Rect3[] = [];
