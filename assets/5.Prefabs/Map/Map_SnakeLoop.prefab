@@ -6632,7 +6632,7 @@
     "height": 4.5,
     "startAngle": 90,
     "clockwise": true,
-    "width": 1.3359999999999999,
+    "width": 1.5399999999999998,
     "thickness": 0.8,
     "rimWidth": 0.08,
     "rimHeight": 0.1,
@@ -6651,9 +6651,9 @@
     },
     "roadColor": {
       "__type__": "cc.Color",
-      "r": 110,
-      "g": 110,
-      "b": 134,
+      "r": 97,
+      "g": 97,
+      "b": 118,
       "a": 255
     },
     "rimColor": {
@@ -6665,9 +6665,9 @@
     },
     "sideColor": {
       "__type__": "cc.Color",
-      "r": 150,
-      "g": 146,
-      "b": 186,
+      "r": 159,
+      "g": 156,
+      "b": 187,
       "a": 255
     },
     "lightDir": {
@@ -6719,13 +6719,14 @@
     },
     "exitPoints": [],
     "ringSpeed": 1.2,
-    "ringRowSpacing": 0.23,
-    "ringLaneGap": 0.21,
+    "ringRowSpacing": 0.33,
+    "ringLaneGap": 0.3,
     "ringPrefill": 1,
-    "ringHumanScale": 0.84,
+    "ringHumanScale": 1.2,
     "ringFade": 0.6,
     "crowdMix": 96,
     "crowdJitter": 0,
+    "crowdShift": 0.21,
     "ringReverse": false,
     "line2D": null,
     "line2D2": null,
@@ -6760,7 +6761,6 @@
       "__id__": 0
     },
     "fileId": "76UfThI7FNjqyYxl1d8O2y",
-    "targetOverrides": [],
-    "nestedPrefabInstanceRoots": []
+    "targetOverrides": []
   }
 ]
