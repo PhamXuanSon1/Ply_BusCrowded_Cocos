@@ -342,7 +342,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": -1.648,
-      "y": 11.427,
+      "y": 9.575,
       "z": 0
     },
     "_lrot": {
@@ -6761,6 +6761,7 @@
       "__id__": 0
     },
     "fileId": "76UfThI7FNjqyYxl1d8O2y",
-    "targetOverrides": []
+    "targetOverrides": [],
+    "nestedPrefabInstanceRoots": []
   }
 ]
