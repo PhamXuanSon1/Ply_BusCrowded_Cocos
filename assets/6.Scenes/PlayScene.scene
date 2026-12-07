@@ -1290,7 +1290,7 @@
       5
     ],
     "buildVideo": true,
-    "buildName": "Ply_BusCrowded_PLY49",
+    "buildName": "Ply_BusCrowded_PLY50",
     "_id": "79SSQpbztPqr8euL00kwKv"
   },
   {
@@ -4720,9 +4720,6 @@
       },
       {
         "__id__": 3382
-      },
-      {
-        "__id__": 3352
       }
     ],
     "firstOff": [
@@ -11415,7 +11412,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": -1.452,
+      "y": -1.716,
       "z": 0
     },
     "_lrot": {
@@ -53398,7 +53395,7 @@
         "__id__": 3297
       }
     ],
-    "_active": false,
+    "_active": true,
     "_components": [
       {
         "__id__": 3306
@@ -53410,9 +53407,9 @@
     "_prefab": null,
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -3.873,
-      "y": 5.838,
-      "z": 2.394
+      "x": -3.219,
+      "y": 6.883,
+      "z": 3.439
     },
     "_lrot": {
       "__type__": "cc.Quat",
@@ -54030,7 +54027,7 @@
     },
     "_enabled": true,
     "__prefab": null,
-    "clicksToStore": 50,
+    "clicksToStore": 20,
     "useHand": true,
     "tutTime": 0,
     "noSlot": {
@@ -54227,6 +54224,8 @@
     ],
     "stopFinishedSpawn": true,
     "fillMode": 2,
+    "rowSpacing": 0.36,
+    "humanScale": 1.15,
     "busSpeed": 0.8,
     "human2D": true,
     "bakeBuses": true,
@@ -54249,7 +54248,7 @@
     "spotGlow": 0.2,
     "spotGlowAlpha": 0.6,
     "introDimNodes": [],
-    "_useBrain": false,
+    "_useBrain": true,
     "amount": 2,
     "scorePrefix": "IQ = ",
     "_id": "a1LryYXABJvZIL5ujU1F9u"
@@ -54292,7 +54291,7 @@
     "node": {
       "__id__": 136
     },
-    "_enabled": true,
+    "_enabled": false,
     "__prefab": null,
     "separate": true,
     "busType": 11,
@@ -54317,7 +54316,7 @@
       "z": 0
     },
     "cols": 5,
-    "gap": 0.3,
+    "gap": 0.4,
     "rowGap": 0.3,
     "brick": true,
     "jitter": 0,
@@ -55620,7 +55619,7 @@
         "__id__": 3353
       }
     ],
-    "_active": true,
+    "_active": false,
     "_components": [],
     "_prefab": null,
     "_lpos": {
@@ -55831,7 +55830,7 @@
     "_prefab": null,
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -33,
+      "x": 0,
       "y": 17.6,
       "z": 0
     },
@@ -57852,9 +57851,6 @@
     "binds": [
       {
         "__id__": 44
-      },
-      {
-        "__id__": 3349
       }
     ],
     "type": 1

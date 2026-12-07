@@ -199,6 +199,11 @@ export class Game extends Component {
     @property({ group: G_SPAWN, type: FillMode, visible() { return !this.isFeeder() && this.spawnMode == SpawnMode.Data; }, tooltip: "(Data) Khi đã phát hết row cho mọi xe mà ring còn ô trống:\n- None: để trống.\n- WinColors: lấp bằng màu các xe còn chờ người (dư người giúp thắng).\n- LevelColors: lấp bằng mọi màu có trong màn." })
     fillMode: FillMode = FillMode.LevelColors;
 
+    @property({ group: G_SPAWN, min: 0, tooltip: "Khoảng cách giữa 2 row liên tiếp trên ring (đơn vị local Line3DRing).\nLớn hơn = row thưa hơn, ít người hơn.\n0 = dùng giá trị Ring Row Spacing của map." })
+    rowSpacing: number = 0;
+    @property({ group: G_SPAWN, min: 0, tooltip: "Scale người trên ring so với người ở node Human.\n0 = dùng giá trị Ring Human Scale của map." })
+    humanScale: number = 0;
+
     // Map đang dùng (GameMap ở gốc prefab Map_* dưới Linear, MapManager chọn). Đường đi + thông số
     // ring nằm trong map; các getter dưới đây đọc từ map để code ring giữ nguyên cách gọi.
     map: GameMap = null;
@@ -211,10 +216,10 @@ export class Game extends Component {
     get ringSpeed() { return this.map.ringSpeed; }
     // SnakeLoop luôn chạy từ đầu đường rắn vào vòng, không đảo chiều
     get ringReverse() { return this.map.ringReverse && this.line3DRing?.shape != RingShape.SnakeLoop; }
-    get ringRowSpacing() { return this.map.ringRowSpacing; }
+    get ringRowSpacing() { return this.rowSpacing > 0 ? this.rowSpacing : this.map.ringRowSpacing; }
     get ringLaneGap() { return this.map.ringLaneGap; }
     get ringPrefill() { return this.map.ringPrefill; }
-    get ringHumanScale() { return this.map.ringHumanScale; }
+    get ringHumanScale() { return this.humanScale > 0 ? this.humanScale : this.map.ringHumanScale; }
     get ringFade() { return this.map.ringFade; }
     get crowdMix() { return this.map.crowdMix ?? 32; }
     get crowdJitter() { return this.map.crowdJitter ?? 1; }

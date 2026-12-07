@@ -191,6 +191,7 @@ export class BusImpostor extends Component {
     lateUpdate() {
         const w = this.wCam;
         if(!w?.isValid || !this.bakeCam) return;
+        BusImpostor.fixInstancingUpload();
         // camera chụp chỉ bật đúng 1 frame
         if(this.camOn) {
             this.bakeCam.enabled = false;
@@ -280,6 +281,25 @@ export class BusImpostor extends Component {
         r[0] = Math.max(0, r[0]); r[1] = Math.max(0, r[1]); r[2] = Math.min(W, r[2]); r[3] = Math.min(H, r[3]);
         if(r[2] - r[0] < 1 || r[3] - r[1] < 1) return [0, 0, W, H];
         return r;
+    }
+
+    // Lỗi engine 3.8 (custom/web-pipeline-types.ts, RenderInstancingQueue): sort() xếp lại mảng instanceBuffers nhưng
+    // uploadBuffers() vẫn lấy buffer theo chỉ số cũ trong passInstances -> có buffer bị bỏ không upload, GPU vẫn giữ dữ liệu
+    // + instanceCount của lần dùng trước. RenderQueue được tái dùng giữa các camera nên camera chụp (chỉ bật 1 frame) vẽ lại
+    // bánh xe / mũi tên (material instancing) của xe đã thành 3D ở chỗ cũ -> dính vào ảnh = vết xe trên bãi.
+    // Sửa: upload mọi buffer có model trong frame này (đúng tập recordCommandBuffer sẽ vẽ).
+    private static instancingFixed = false;
+    private static fixInstancingUpload() {
+        if(BusImpostor.instancingFixed) return;
+        const queues = (director.root?.pipeline as any)?._executor?._context?.culling?.renderQueues;
+        const q = queues?.[0]?.opaqueInstancingQueue;
+        if(!q) return;   // pipeline chưa dựng queue nào -> frame sau thử lại
+        BusImpostor.instancingFixed = true;
+        const proto = Object.getPrototypeOf(q);
+        if(typeof proto.uploadBuffers !== 'function' || !Array.isArray(q.instanceBuffers)) return;
+        proto.uploadBuffers = function(this: any, cmdBuffer: gfx.CommandBuffer) {
+            for(const ib of this.instanceBuffers) if(ib.hasPendingModels) ib.uploadBuffers(cmdBuffer);
+        };
     }
 
     onDestroy() {
