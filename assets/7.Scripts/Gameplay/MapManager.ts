@@ -10,6 +10,7 @@ export enum MapType {
     Classic,    // main: chữ U + ring (mesh), ring Line2D + 2 hàng chờ
     Road2D,     // V36: Line2DRing + 2 Line2D vẽ đường
     Ring3D,     // V37: Line3DRing xoắn ốc
+    SnakeLoop,  // V50: Line3DRing SnakeLoop - đường rắn đổ vào vòng khép kín, mỗi slot 1 lối ra
 }
 Enum(MapType);
 
@@ -57,7 +58,7 @@ export class MapManager extends Component {
     @property
     private _map: MapType = MapType.Ring3D;
 
-    @property({ type: MapType, tooltip: "Map dùng cho màn này.\n- Classic: chữ U + ring (main).\n- Road2D: ring + 2 hàng chờ vẽ bằng Line2D (V36).\n- Ring3D: đường xoắn ốc Line3DRing (V37).\nĐổi giá trị: xoá map cũ (node con Map_*) của Map Root, tạo instance prefab Map_<tên> trong 5.Prefabs/Map rồi dựng lại người theo map mới.\nThông số ring nằm trong component GameMap của từng prefab.\nNhớ lưu scene sau khi đổi." })
+    @property({ type: MapType, tooltip: "Map dùng cho màn này.\n- Classic: chữ U + ring (main).\n- Road2D: ring + 2 hàng chờ vẽ bằng Line2D (V36).\n- Ring3D: đường xoắn ốc Line3DRing (V37).\n- SnakeLoop: đường rắn + vòng khép kín, mỗi slot 1 lối ra (V50).\nĐổi giá trị: xoá map cũ (node con Map_*) của Map Root, tạo instance prefab Map_<tên> trong 5.Prefabs/Map rồi dựng lại người theo map mới.\nThông số ring nằm trong component GameMap của từng prefab.\nNhớ lưu scene sau khi đổi." })
     get map() { return this._map; }
     set map(v: MapType) {
         if(v === this._map) return;
