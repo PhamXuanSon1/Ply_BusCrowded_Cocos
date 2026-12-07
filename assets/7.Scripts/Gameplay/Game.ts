@@ -777,11 +777,14 @@ export class Game extends Component {
         if(!EDITOR_NOT_IN_PREVIEW) {
             this.initTaps();
             setTimeout(() => {
-                this.humans.forEach(h => {
+                // anim "Human" chỉ làm sprite 2D nhún -> không dùng sprite 2D thì không chạy (đỡ 448 anim mỗi frame)
+                if(this.human2D) this.humans.forEach(h => {
                     let st = h.am?.getState("Human");
                     if(!st) return;
                     st.speed = 1 + (Math.random() - 0.5) * 2 * 0.2;
                     st.play();
+                    // sprite đang ẩn (đã chuyển sang model 3D) -> dừng ngay, set2D(true) cho chạy tiếp
+                    if(!h.sprite?.node.activeInHierarchy) st.pause();
                 })
             }, 0);
             this.buses.forEach((b, i) => {
@@ -1472,7 +1475,7 @@ export class Game extends Component {
 
     showHuman(h: Human) {
         if(this.human2D) {
-            h.sprite.node.active = true;
+            h.set2D(true);
         } else {
             h.shadow.node.active = true;
             h.anim.node.active = true;
@@ -1986,6 +1989,10 @@ export class Game extends Component {
     crowdEntering = new Set<Human>();
     // độ lệch còn lại lúc vừa nhảy vào ô trên vòng (d = trước/sau, l = trái/phải), giảm dần cho khỏi giật
     crowdLag = new Map<Human, { d: number, l: number }>();
+    // chỗ đã đặt lần trước của từng người (placeCrowdHuman): không đổi thì bỏ qua, khỏi set lại transform mỗi frame
+    crowdPlaced = new Map<Human, { d: number, off: number, a: number, s: number, pos: Vec3 }>();
+    private crowdPose = { pos: new Vec3(), tangent: new Vec3(), side: new Vec3() };
+    private crowdP = new Vec3();
     // thời gian đứng yên liên tục của người trên hàng chờ (đổi sang Idle trễ 1 chút cho khỏi nháy animation)
     crowdStill = new Map<Human, number>();
 
@@ -2009,6 +2016,7 @@ export class Game extends Component {
         this.crowdJit.clear();
         this.crowdEntering.clear();
         this.crowdLag.clear();
+        this.crowdPlaced.clear();
         this.crowdStill.clear();
         this.exactSpawned = {};
         this.exactQuota = {};
@@ -2127,16 +2135,23 @@ export class Game extends Component {
             ll = lag.l;
         }
         let dd = road.wrapDistance(Math.max(0, d + ld + (jit?.a ?? 0)));
-        let pose = road.getLocalPose(dd);
-        let angle = toDegree(Math.atan2(pose.tangent.y, pose.tangent.x)) - 90 + (jit?.y ?? 0);
         let off = (lane - (this.humanPerRow - 1) / 2) * this.ringLaneGap + ll + (jit?.l ?? 0);
-        let p = pose.pos.clone().add(pose.side.clone().multiplyScalar(off));
+        let s = (this.humanBaseScale.get(h) ?? h.node.scale.x) * Math.max(0, Math.min(1, grow));
+        // người đứng yên (hàng chờ chưa dồn lên) -> giữ nguyên, khỏi tính lại + set transform (mỗi lần set
+        // là đánh dấu lại cả ~30 node con của người). dt <= 0 (xếp lại / editor đổi đường) thì luôn đặt lại.
+        const last = this.crowdPlaced.get(h);
+        if(dt > 0 && last && last.d === dd && last.off === off && last.s === s && last.pos.equals(h.node.position)) return;
+        const pose = road.getLocalPose(dd, this.crowdPose);
+        const angle = toDegree(Math.atan2(pose.tangent.y, pose.tangent.x)) - 90 + (jit?.y ?? 0);
+        const p = Vec3.scaleAndAdd(this.crowdP, pose.pos, pose.side, off);
         // map nghiêng: thân người nhô lên trên màn hình -> dời chân xuống 1 chút cho khối người nằm giữa đường
         p.y -= this.crowdShift;
-        h.node.setPosition(p.multiplyScalar(1 / k));
-        h.node.eulerAngles = v3(0, 0, angle);
-        let s = (this.humanBaseScale.get(h) ?? h.node.scale.x) * Math.max(0, Math.min(1, grow));
-        h.node.setScale(s, s, s);
+        p.multiplyScalar(1 / k);
+        h.node.setPosition(p);
+        if(!last || last.a !== angle || dt <= 0) h.node.setRotationFromEuler(0, 0, angle);
+        if(!last || last.s !== s || dt <= 0) h.node.setScale(s, s, s);
+        if(last) { last.d = dd; last.off = off; last.a = angle; last.s = s; last.pos.set(p); }
+        else this.crowdPlaced.set(h, { d: dd, off, a: angle, s, pos: p.clone() });
         if(dt <= 0) h.spin();
     }
 
@@ -2262,6 +2277,7 @@ export class Game extends Component {
         this.crowdEntering.delete(h);
         this.crowdLag.delete(h);
         this.crowdStill.delete(h);
+        this.crowdPlaced.delete(h);
         this.removeHuman(h);
         h.bus = bus;
         h.pTween?.stop();

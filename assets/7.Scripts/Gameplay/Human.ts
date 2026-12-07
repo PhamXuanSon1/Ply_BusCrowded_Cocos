@@ -1,4 +1,4 @@
-import { _decorator, Animation, color, Component, Enum, MeshRenderer, Node, NodeSpace, Quat, SkeletalAnimation, Sprite, toRadian, tween, Tween, v2, v3, Vec2, Vec3 } from 'cc';
+import { _decorator, Animation, color, Component, Enum, MeshRenderer, Node, NodeSpace, Quat, RenderRoot2D, SkeletalAnimation, Sprite, toRadian, tween, Tween, v2, v3, Vec2, Vec3 } from 'cc';
 import { PoolMember } from '../Pool/PoolMember';
 import { ColorType } from './Data';
 import { gm } from './Game';
@@ -68,9 +68,31 @@ export class Human extends PoolMember {
 
         this.shadow.node.active = false;
         this.anim.node.active = false;
-        this.sprite.node.active = false;
 
         this.am = this.node.children[1].getComponentInChildren(Animation);
+        this.set2D(false);
+    }
+
+    // node chứa RenderRoot2D của sprite 2D (Misc/2D). Batcher2D duyệt mọi RenderRoot2D đang bật mỗi frame
+    // dù bên trong không có gì hiện -> 448 người là vài ms/frame trên điện thoại, nên tắt cả cụm khi không dùng sprite 2D.
+    root2D: Node = null;
+    set2D(on: boolean) {
+        if(!this.sprite) return;
+        if(!this.root2D) {
+            let n = this.sprite.node;
+            while(n.parent && n.parent !== this.node && !n.getComponent(RenderRoot2D)) n = n.parent;
+            this.root2D = n;
+        }
+        this.sprite.node.active = on;
+        this.root2D.active = on;
+        // anim "Human" (am) của sprite: state đã play vẫn chạy mỗi frame dù node tắt -> tạm dừng / chạy tiếp theo sprite
+        if(!this.am) return;
+        for(const clip of this.am.clips) {
+            const st = clip ? this.am.getState(clip.name) : null;
+            if(!st) continue;
+            if(on) { if(st.isPaused) st.resume(); }
+            else if(st.isPlaying && !st.isPaused) st.pause();
+        }
     }
     
     setColor(cl: ColorType = this.color) {
@@ -115,7 +137,7 @@ export class Human extends PoolMember {
     run() {
         this.anim.node.active = true;
         // this.shadow.node.active = true;
-        this.sprite.node.active = false;
+        this.set2D(false);
         this.anim.play(Anim.Run);
     }
 
@@ -126,7 +148,7 @@ export class Human extends PoolMember {
     // hiện model 3D, tắt sprite 2D (như run() nhưng không đổi animation)
     show3D() {
         this.anim.node.active = true;
-        this.sprite.node.active = false;
+        this.set2D(false);
     }
 
     sit() {
@@ -134,13 +156,18 @@ export class Human extends PoolMember {
     }
 
         
+    // góc nghiêng model chỉ phụ thuộc hướng xoay (world) của node người -> nhớ lại để update() chỉ tính lại khi người xoay
+    private spinRot = new Quat();
+    private spinOk = false;
     spin(angle: number = -10) {
-        this.node.children[0].eulerAngles = v3(-90, 180, 0);
-        let vec = v3(1, 0, 0);
-        let q = new Quat();
-        Quat.fromAxisAngle(q, vec, toRadian(angle));   
-        this.node.children[0].rotate(q, NodeSpace.WORLD);     
+        this.node.children[0].setRotationFromEuler(-90, 180, 0);
+        Quat.fromAxisAngle(Human.tmpQ, Vec3.UNIT_X, toRadian(angle));
+        this.node.children[0].rotate(Human.tmpQ, NodeSpace.WORLD);
+        Quat.copy(this.spinRot, this.node.worldRotation);
+        // nghiêng khác mặc định (HumanGroup lean) thì update() sau vẫn tính lại như trước
+        this.spinOk = angle === -10;
     }
+    private static tmpQ = new Quat();
 
     onRing() {
         return this.row && this.row.slotIndex >= 0;
@@ -148,7 +175,7 @@ export class Human extends PoolMember {
 
     update(deltaTime: number) {
         if(this.moving || this.onRing()) {
-            this.spin();
+            if(!this.spinOk || !Quat.equals(this.node.worldRotation, this.spinRot, 1e-6)) this.spin();
         }
     }
 }

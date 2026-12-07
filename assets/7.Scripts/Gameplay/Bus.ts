@@ -1,4 +1,4 @@
-import { _decorator, Animation, Enum, Label, MeshRenderer, Node, ParticleSystem, rect, toRadian, tween, v3, Vec3 } from 'cc';
+import { _decorator, Animation, Enum, Label, MeshRenderer, Node, ParticleSystem, rect, RenderRoot2D, toRadian, tween, v3, Vec3 } from 'cc';
 import { ColorType } from './Data';
 import { gm } from './Game';
 import { PoolMember, PoolType } from '../Pool/PoolMember';
@@ -97,7 +97,7 @@ export class Bus extends PoolMember {
         this.open = this.node.children[0].getChildByName("Render").getChildByName("Open");
         // xe không có Label (vd FireCar port từ Bus Jam) thì bỏ qua phần hiện số người còn thiếu
         this.label = this.box.getComponentInChildren(Label);
-        if(this.label) this.label.node.active = false;
+        this.showLabel(false);
         this.seats = this.node.children[0].getChildByName("Seats").getComponentsInChildren(MeshRenderer).map((seat) => seat.node);
         this.seatPoses = this.seats.map((seat) => {
             let wpos = seat.getWorldPosition();
@@ -115,6 +115,20 @@ export class Bus extends PoolMember {
         if(this.label) this.label.string = this.remain + "";
         this.setColor(this.color);
         // this.getRect();
+    }
+
+    // node chứa RenderRoot2D của Label (Box/Label). Batcher2D duyệt mọi RenderRoot2D đang bật mỗi frame dù Label đang ẩn
+    // -> hơn 300 xe là vài ms/frame trên điện thoại, nên ẩn Label thì tắt luôn cả node RenderRoot2D.
+    labelRoot: Node = null;
+    showLabel(on: boolean) {
+        if(!this.label) return;
+        if(!this.labelRoot) {
+            let n = this.label.node;
+            while(n.parent && n.parent !== this.box && !n.getComponent(RenderRoot2D)) n = n.parent;
+            this.labelRoot = n.getComponent(RenderRoot2D) ? n : this.label.node;
+        }
+        this.label.node.active = on;
+        this.labelRoot.active = on;
     }
 
     setColor(color: ColorType = this.color) {
@@ -192,8 +206,8 @@ export class Bus extends PoolMember {
         if(r < 0) r = 0;
         if(this.label) this.label.string = r + "";
         if(r == 0) {
-            if(this.label) this.label.node.active = false;
             this.spawnScore();
+            this.showLabel(false);
         }
     }
 
@@ -250,7 +264,7 @@ export class Bus extends PoolMember {
 
     onSlot() {
         this.box.getChildByName("Arrow").active = false;
-        if(this.label) this.label.node.active = true;
+        this.showLabel(true);
         this.moving = false;
     }
 

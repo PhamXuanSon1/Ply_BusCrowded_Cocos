@@ -630,18 +630,26 @@ export class Line3DRing extends Component {
         return this.exitSamples ? this.exitSamples.map(i => this.distances[i]) : null;
     }
 
-    /** Vị trí local trên mặt đường + hướng đi + hướng ngang (local, đã chuẩn hoá). */
-    getLocalPose(distance: number) {
+    /**
+     * Vị trí local trên mặt đường + hướng đi + hướng ngang (local, đã chuẩn hoá).
+     * out: ghi vào object có sẵn thay vì tạo Vec3 mới (Game gọi cho mọi người mỗi frame -> đỡ rác cho GC).
+     */
+    getLocalPose(distance: number, out?: { pos: Vec3, tangent: Vec3, side: Vec3 }) {
         this.init();
-        if (this.samples.length < 2) return { pos: new Vec3(), tangent: new Vec3(1, 0, 0), side: new Vec3(0, 1, 0) };
+        const r = out ?? { pos: new Vec3(), tangent: new Vec3(), side: new Vec3() };
+        if (this.samples.length < 2) {
+            r.pos.set(0, 0, 0); r.tangent.set(1, 0, 0); r.side.set(0, 1, 0);
+            return r;
+        }
         distance = Math.max(0, Math.min(this.totalLength, distance));
         let lo = 1, hi = this.distances.length - 1;
         while (lo < hi) { const mid = (lo + hi) >> 1; if (this.distances[mid] < distance) lo = mid + 1; else hi = mid; }
         const t = (distance - this.distances[lo - 1]) / Math.max(1e-8, this.distances[lo] - this.distances[lo - 1]);
-        const pos = Vec3.lerp(new Vec3(), this.samples[lo - 1], this.samples[lo], t);
-        pos.z += 0.012;
-        const tangent = this.samples[lo].clone().subtract(this.samples[lo - 1]).normalize();
-        return { pos, tangent, side: this.sideAt(lo) };
+        Vec3.lerp(r.pos, this.samples[lo - 1], this.samples[lo], t);
+        r.pos.z += 0.012;
+        Vec3.subtract(r.tangent, this.samples[lo], this.samples[lo - 1]).normalize();
+        this.sideAt(lo, r.side);
+        return r;
     }
 
     /** Rải đều các point theo chiều dài đường xoắn ốc. */
@@ -661,10 +669,10 @@ export class Line3DRing extends Component {
         });
     }
 
-    private sideAt(i: number) {
+    private sideAt(i: number, out = new Vec3()) {
         const a = this.samples[Math.max(0, i - 1)], b = this.samples[Math.min(this.samples.length - 1, i + 1)];
-        const side = new Vec3(b.y - a.y, a.x - b.x, 0);
-        return side.lengthSqr() > 1e-8 ? side.normalize() : new Vec3(1, 0, 0);
+        out.set(b.y - a.y, a.x - b.x, 0);
+        return out.lengthSqr() > 1e-8 ? out.normalize() : out.set(1, 0, 0);
     }
 
     /** Quãng đường tính từ đầu vào. Trả bản sao, không làm thay đổi cache spline. */
