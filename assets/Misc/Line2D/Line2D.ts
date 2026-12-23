@@ -7,6 +7,8 @@ const { ccclass, property, executeInEditMode } = _decorator;
 @ccclass('Line2D')
 @executeInEditMode(true)
 export class Line2D extends Component {
+    /** node event: đường vừa dựng lại (kéo Point / đổi thông số) */
+    static readonly REBUILT = 'line2d-rebuilt';
     
     pointLength: number = 0;
 
@@ -39,6 +41,8 @@ export class Line2D extends Component {
     // đường giao/chồng nhau chỉ còn gờ ở biên ngoài của hợp — không còn vạch gờ cắt ngang.
     @property({group: {name: 'Adjust'}, tooltip: "Bề dày gờ: Graphics con tên 'Face' vẽ hẹp hơn strokeWidth 2*rimWidth"})
     rimWidth: number = 0;
+    @property({group: {name: "Adjust"}, type: CCInteger, min: 2, max: 1500, tooltip: "Số điểm tối đa dùng để VẼ đường (mỗi điểm khoảng 28 đỉnh). Đường dài nhiều khúc cua mà cua bị gãy khúc thì tăng lên."})
+    maxDrawPoints: number = 200;
     @property({type: [Graphics], tooltip: "Graphics ngoài cây node cũng vẽ path này (lớp Face gom trong RoadFaces)"})
     extraGraphics: Graphics[] = [];
 
@@ -147,7 +151,8 @@ export class Line2D extends Component {
         // cao làm vượt giới hạn 65535 đỉnh của 1 buffer, Graphics tách buffer và custom material
         // bị null descriptor (lỗi gpuDescriptors / updateBuffer). Chỉ giới hạn số điểm VẼ;
         // wposes (dùng cho getPositionByRatio) vẫn giữ đủ độ mịn.
-        const maxDrawPoints = 200;
+        // 28 đỉnh / điểm -> 1500 điểm vẫn dưới giới hạn
+        const maxDrawPoints = Math.max(2, Math.min(1500, Math.floor(this.maxDrawPoints) || 200));
         let drawPoses = sampleEvenly(this.lposes, maxDrawPoints);
 
         this.graphics.forEach(g => {
@@ -164,6 +169,7 @@ export class Line2D extends Component {
             }
             g.stroke();
         })
+        this.node.emit(Line2D.REBUILT);
 
     }
 
@@ -178,6 +184,7 @@ export class Line2D extends Component {
         this.paraMap.set("smoothStep", this.smoothStep);
         this.paraMap.set("tension", this.tension);
         this.paraMap.set("rimWidth", this.rimWidth);
+        this.paraMap.set("maxDrawPoints", this.maxDrawPoints);
         this.graphics.forEach(g => {
             let isFace = g.node.name == "Face";
             g.lineWidth = isFace ? Math.max(1, this.strokeWidth - 2 * this.rimWidth) : this.strokeWidth;
