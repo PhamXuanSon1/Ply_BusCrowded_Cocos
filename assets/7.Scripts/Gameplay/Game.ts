@@ -485,10 +485,47 @@ export class Game extends Component {
     // lớp phủ đen (không lưu vào scene) đang dùng cho từng node introDimNodes
     introDimOverlays: Map<Node, Node> = new Map();
 
+    // màu gốc của ảnh / chữ trong UI/Bindable (logo, icon, nút Install...) đang bị làm tối lúc intro (rỗng = không làm tối)
+    introTints: Map<UIRenderer, { color: Color, outline: Color, shadow: Color }> = new Map();
+    introTintTween: Tween<any> = null;
+
+    // UICam luôn vẽ đè lên màn tối nên phải làm tối riêng. Không phủ tấm đen vì logo / nút có viền trong suốt sẽ lộ ô vuông.
+    // Làm tối màu ảnh / chữ: màu x (1 - độ đậm của Black) = đúng bằng nằm dưới tấm đen đó. dim = false: sáng lại dần trong time giây
+    tintIntroUI(dim: boolean, time = 0) {
+        const alpha = (this.getIntroBlack()?.getComponent(Sprite)?.color.a ?? 213) / 255;
+        const apply = (k: number) => {
+            const m = 1 - alpha * k;
+            const mul = (c: Color) => new Color(c.r * m, c.g * m, c.b * m, c.a);
+            this.introTints.forEach((o, r) => {
+                if(!r?.isValid) return;
+                r.color = mul(o.color);
+                if(r instanceof Label) { r.outlineColor = mul(o.outline); r.shadowColor = mul(o.shadow); }
+            });
+        };
+        if(dim) {
+            this.introTintTween?.stop();
+            this.introTintTween = null;
+            // tính cả node đang tắt (UI dọc / ngang), bỏ node đã có lớp phủ riêng (introDimNodes)
+            ui?.node.getChildByName("Bindable")?.getComponentsInChildren(UIRenderer).forEach(r => {
+                if(this.introTints.has(r) || this.introDimNodes.some(n => n?.isValid && (r.node == n || r.node.isChildOf(n)))) return;
+                const l = r instanceof Label ? r : null;
+                this.introTints.set(r, { color: r.color.clone(), outline: l?.outlineColor.clone(), shadow: l?.shadowColor.clone() });
+            });
+            apply(1);
+            return;
+        }
+        if(!this.introTints.size || this.introTintTween) return;
+        const done = () => { apply(0); this.introTints.clear(); this.introTintTween = null; };
+        if(time <= 0) { done(); return; }
+        const s = { k: 1 };
+        this.introTintTween = tween(s).to(time, { k: 0 }, { onUpdate: () => apply(s.k) }).call(done).start();
+    }
+
     // phủ / gỡ lớp đen lên các node introDimNodes. Phủ đen cùng màu + độ đậm với Black (không giảm opacity của node,
     // vì giảm opacity làm node trong suốt, lộ cảnh phía sau -> trông bạc màu thay vì tối đều như các vật khác).
     // dim = true: phủ ngay, vừa khít khung bao các UITransform đang bật của node; false: mờ dần lớp phủ trong time giây
     dimIntroUI(dim: boolean, time = 0) {
+        this.tintIntroUI(dim, time);
         const bs = this.getIntroBlack()?.getComponent(Sprite);
         this.introDimNodes.forEach(n => {
             if(!n?.isValid) return;
