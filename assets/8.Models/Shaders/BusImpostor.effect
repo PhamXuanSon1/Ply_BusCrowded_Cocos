@@ -1,6 +1,6 @@
 // Ảnh chụp sẵn các xe đang đứng yên (BusImpostor.ts).
-// Tấm phẳng nằm sát mặt bãi xe, lấy màu theo đúng vị trí pixel trên màn hình (camera chụp nhìn đúng 1 vùng của WCam)
-// nên khớp từng pixel với xe 3D. Ghi độ sâu ở mặt bãi: xe 3D đang chạy vẫn đè lên trên.
+// Lưới gồm khối hộp bao từng xe + tấm phẳng sát mặt bãi, lấy màu theo đúng vị trí pixel trên màn hình (camera chụp nhìn đúng 1 vùng của WCam)
+// nên khớp từng pixel với xe 3D. Ghi độ sâu theo khối hộp: xe 3D đang chạy bị xe phía trước che đúng.
 // Ảnh chụp gấp 2 lần độ phân giải: điểm giữa pixel màn hình rơi đúng giữa 2x2 texel -> lọc tuyến tính = trung bình 4 mẫu
 // (khử răng cưa như MSAA). Ảnh có nền (0,0,0,0) nên sau khi gộp là màu nhân sẵn alpha -> trộn ONE / ONE_MINUS_SRC_ALPHA.
 // Ảnh đã qua tone mapping / gamma lúc chụp -> trả màu nguyên, không qua CCFragOutput nữa.

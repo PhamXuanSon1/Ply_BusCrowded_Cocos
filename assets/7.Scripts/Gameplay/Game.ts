@@ -3370,92 +3370,47 @@ export class Game extends Component {
 
         let root = box.node.getWorldPosition();
 
-        let rect3 = box.getRect3();
-        let normal = box.node.right.clone().normalize();
-        let rootLeft = root.clone().add(normal.clone().negative().multiplyScalar(rect3.width * 0.4));
-        let rootRight = root.clone().add(normal.clone().multiplyScalar(rect3.width * 0.4));
-        
-        rootLeft = this.bound.node.inverseTransformPoint(v3(), rootLeft);
-        rootRight = this.bound.node.inverseTransformPoint(v3(), rootRight);
-        
-        let up = box.node.up.clone().normalize();
+        root = this.bound.node.inverseTransformPoint(v3(), root);
         const invRot = this.bound.node.getWorldRotation();
         Quat.invert(invRot, invRot);
-        up = Vec3.transformQuat(v3(), up, invRot);
+        const ws = this.bound.node.getWorldScale();
+        // hướng đầu xe trong hệ toạ độ của bound
+        const upOf = (b: Bus) => Vec3.transformQuat(v3(), b.node.up.clone().normalize(), invRot);
+        let up = upOf(box);
+        let halfW = box.getRect3().width / 2 / ws.x;
 
         this.buses = this.buses.filter(b => b?.isValid);
         let buses = this.buses.filter(b => b != box);
-        let z: Number[] = [];
-        let index = 0;
+        // lúc chơi: xe nào chặn xe nào lấy đúng theo ObstacleData. Khi tính lại data (silent) thì đo bằng hình
+        const byData = !silent && ObstacleData.length == BusData.length;
+        let index = 0, minDis = Infinity;
         buses.forEach((b, i) => {
-
-            let iBus = buses[i];
-
-            // let wrot = bus.node.getWorldRotation();
-            // const parentRot = this.bound.node.worldRotation.clone();
-            // Quat.invert(parentRot, parentRot);
-
-            // const localRot = new Quat();
-            // Quat.multiply(localRot, parentRot, wrot);
-
-            let bUp = iBus.node.up.clone();
-            bUp = Vec3.transformQuat(v3(), bUp, invRot);
-
-            let angle = -Math.atan2(bUp.x, bUp.y);
-            angle = toDegree(angle);
-            z.push(angle);
-
-            let ws = this.bound.node.getWorldScale();
-
+            // quét dải rộng bằng thân xe từ xe bấm ra phía trước: chạm vào thân xe b (kể cả chạm mép) là bị chặn
             let r = b.getRect3();
             let ct = v3(r.x + r.width/2, r.y + r.height/2, r.z + r.depth/2);
-            let sz = v3(r.width, r.height, r.depth);
             ct = this.bound.node.inverseTransformPoint(v3(), ct);
-            sz = sz.multiply3f(1/ws.x, 1/ws.y, 1/ws.z);            
-            let rt = rect(ct.x - sz.x/2, ct.y - sz.y/2, sz.x, sz.y);
+            let bw = r.width / 2 / ws.x, bh = r.height / 2 / ws.y;
+            let bUp = upOf(b);
+            let along = Math.abs(up.x * bUp.x + up.y * bUp.y), cross = Math.abs(up.x * bUp.y - up.y * bUp.x);
+            let dx = ct.x - root.x, dy = ct.y - root.y;
+            let ahead = dx * up.x + dy * up.y;          // khoảng cách tới b theo hướng chạy
+            let side = dx * up.y - dy * up.x;           // lệch ngang (phải +)
+            let hit = byData ? box.obstascles.includes(b.node)
+                : ahead > 0 && Math.abs(side) <= halfW + bw * along + bh * cross + 1e-4;
+            if(!hit) return;
 
-            let pLeft = Ulis.rayRectPoint(v2(rootLeft.x, rootLeft.y), v2(up.x, up.y), rt, angle);
-            let pRight = Ulis.rayRectPoint(v2(rootRight.x, rootRight.y), v2(up.x, up.y), rt, angle);
+            points.push(ct);
+            if(!box.obstascles.includes(b.node)) box.obstascles.push(b.node);
+            let dis = ahead - (bh * along + bw * cross);
+            if(dis >= minDis) return;
+            minDis = dis;
+            index = i;
+            // điểm chạm: trên đầu xe, lệch về phía xe b
+            let lat = Math.max(-halfW, Math.min(halfW, side));
+            rootNearest = v2(root.x + up.y * lat, root.y - up.x * lat);
+            nearest = v2(rootNearest.x + up.x * dis, rootNearest.y + up.y * dis);
+        });
 
-            if (pLeft) {
-                points.push(ct);
-                if (!nearest) {
-                    nearest = pLeft;
-                    rootNearest = v2(rootLeft.x, rootLeft.y);
-                    index = i;
-                } else {
-                    let d1 = Vec2.distance(pLeft, v2(rootLeft.x, rootLeft.y));
-                    let d2 = Vec2.distance(nearest, rootNearest);
-                    if (d1 < d2) {
-                        nearest = pLeft;
-                        rootNearest = v2(rootLeft.x, rootLeft.y);
-                        index = i;
-                    }
-                }
-            }
-
-            if (pRight) {
-                points.push(ct);
-                if (!nearest) {
-                    nearest = pRight;
-                    rootNearest = v2(rootRight.x, rootRight.y);
-                    index = i;
-                } else {
-                    let d1 = Vec2.distance(pRight, v2(rootRight.x, rootRight.y));
-                    let d2 = Vec2.distance(nearest, rootNearest);
-                    if (d1 < d2) {
-                        nearest = pRight;
-                        rootNearest = v2(rootRight.x, rootRight.y);
-                        index = i;
-                    }
-                }
-            }
-
-            if(pLeft || pRight) {
-                if(!box.obstascles.includes(iBus.node)) box.obstascles.push(iBus.node);
-            }
-        });       
-    
         if(EDITOR_NOT_IN_PREVIEW || silent) return;
 
 

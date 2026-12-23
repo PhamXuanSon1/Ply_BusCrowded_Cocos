@@ -1,4 +1,4 @@
-import { _decorator, Camera, Color, Component, director, EffectAsset, gfx, Layers, macro, Mat4, Material, MeshRenderer, Node, primitives, rendering, RenderTexture, renderer, utils, Vec3, Vec4 } from 'cc';
+import { _decorator, Camera, Color, Component, director, EffectAsset, gfx, Layers, macro, Mat4, Material, Mesh, MeshRenderer, Node, rendering, RenderTexture, renderer, utils, Vec3, Vec4 } from 'cc';
 import { Bus } from './Bus';
 const { ccclass } = _decorator;
 
@@ -9,7 +9,8 @@ export const BAKED_BUS_LAYER = 1 << 19;
  * Chụp các xe đang đứng yên trong bãi thành 1 ảnh, WCam chỉ vẽ 1 tấm phẳng thay cho vài trăm xe 3D
  * (~370k tam giác / ~1500 model mỗi frame).
  * - Camera chụp trùng WCam (camera trực giao) -> ảnh khớp từng pixel với xe thật.
- * - Tấm phẳng nằm sát mặt bãi (shader BusImpostor): nền bị che, xe 3D đang chạy vẫn đè lên trên.
+ * - Ảnh dán lên các khối hộp bao từng xe (đúng độ sâu của xe) + 1 tấm phẳng sát mặt bãi cho phần còn lại (bóng, gương...):
+ *   xe 3D đang chạy / đâm vào xe khác bị nóc xe phía trước che đúng như khi tất cả đều là xe 3D.
  * - Xe bị bấm / bị va -> makeLive: về layer cũ thành xe 3D, chụp lại ảnh (không còn xe đó).
  * - WCam đổi (xoay máy, đổi tỉ lệ màn hình, chỉnh camera) -> tự chụp lại.
  * Chỉ chụp ở frame cần (bật camera chụp 1 frame rồi tắt), các frame khác không tốn gì.
@@ -27,6 +28,8 @@ export class BusImpostor extends Component {
     private rt: RenderTexture = null;
     private mat: Material = null;
     private quad: MeshRenderer = null;
+    /** tấm phẳng phủ bãi, local của container: x0, y0, x1, y1, z */
+    private ground: number[] = null;
     private baked = new Set<Bus>();
     private layers = new Map<Node, number>();
     private dirty = false;
@@ -74,7 +77,6 @@ export class BusImpostor extends Component {
         quadNode.layer = Layers.Enum.DEFAULT;
         quadNode.parent = container;
         const mr = quadNode.addComponent(MeshRenderer);
-        mr.mesh = utils.MeshUtils.createMesh(primitives.quad());
         mr.shadowCastingMode = MeshRenderer.ShadowCastingMode.OFF;
         mr.receiveShadow = MeshRenderer.ShadowReceivingMode.OFF;
         mr.setSharedMaterial(this.mat, 0);
@@ -180,12 +182,58 @@ export class BusImpostor extends Component {
                 z0 = Math.min(z0, p.z);
             }
         });
-        if(!isFinite(x0)) { this.quad.node.active = false; return; }
+        if(!isFinite(x0)) { this.ground = null; return; }
         // phủ rộng hơn bãi: ảnh lấy theo vị trí pixel nên tấm to hơn không sao, chỗ không có xe bị bỏ (alpha = 0)
         const pad = Math.max(x1 - x0, y1 - y0) * 0.5;
-        this.quad.node.setPosition((x0 + x1) / 2, (y0 + y1) / 2, z0 - this.lift);
-        this.quad.node.setRotationFromEuler(0, 0, 0);
-        this.quad.node.setScale(x1 - x0 + pad * 2, y1 - y0 + pad * 2, 1);
+        this.ground = [x0 - pad, y0 - pad, x1 + pad, y1 + pad, z0 - this.lift];
+    }
+
+    // 4 đỉnh của 6 mặt hộp, đỉnh i: bit 0 = x lớn, bit 1 = y lớn, bit 2 = z lớn
+    private static faces = [[0, 2, 6, 4], [1, 3, 7, 5], [0, 1, 5, 4], [2, 3, 7, 6], [0, 1, 3, 2], [4, 5, 7, 6]];
+
+    // dựng lại lưới theo các xe đang ở trong ảnh. Vẽ từ gần camera ra xa rồi mới tới tấm phẳng: mỗi pixel chỉ được vẽ 1 lần
+    // (mặt sau bị loại vì độ sâu) nên viền nửa trong suốt không bị trộn đậm lên
+    private buildMesh() {
+        const m = this.wCam.node.worldMatrix;
+        const back = new Vec3(m.m08, m.m09, m.m10);   // hướng từ cảnh về camera
+        const boxes: { near: number, world: Vec3[], local: Vec3[] }[] = [];
+        for(const b of this.baked) {
+            const box = b.getPickBox();
+            if(!box) continue;
+            const [mn, mx] = box, world: Vec3[] = [], local: Vec3[] = [];
+            let near = 0;
+            for(let i = 0; i < 8; i++) {
+                const p = new Vec3(i & 1 ? mx.x : mn.x, i & 2 ? mx.y : mn.y, i & 4 ? mx.z : mn.z);
+                Vec3.transformMat4(p, p, b.node.worldMatrix);
+                near += Vec3.dot(p, back);
+                world.push(p);
+                local.push(this.container.inverseTransformPoint(new Vec3(), p));
+            }
+            boxes.push({ near, world, local });
+        }
+        boxes.sort((a, b) => b.near - a.near);
+
+        const positions: number[] = [], indices: number[] = [];
+        const face = (ps: Vec3[]) => {
+            const n = positions.length / 3;
+            ps.forEach(p => positions.push(p.x, p.y, p.z));
+            indices.push(n, n + 1, n + 2, n, n + 2, n + 3);
+        };
+        const mid = (ps: Vec3[]) => ps.reduce((o, p) => o.add(p), new Vec3()).multiplyScalar(1 / ps.length);
+        boxes.forEach(({ world, local }) => {
+            const c = mid(world);
+            BusImpostor.faces.forEach(f => {
+                // chỉ lấy mặt quay về camera
+                if(Vec3.dot(mid(f.map(i => world[i])).subtract(c), back) > 1e-5) face(f.map(i => local[i]));
+            });
+        });
+        if(this.ground) {
+            const [x0, y0, x1, y1, z] = this.ground;
+            face([new Vec3(x0, y0, z), new Vec3(x1, y0, z), new Vec3(x1, y1, z), new Vec3(x0, y1, z)]);
+        }
+        const old: Mesh = this.quad.mesh;
+        this.quad.mesh = positions.length ? utils.MeshUtils.createMesh({ positions, indices }) : null;
+        old?.destroy();
     }
 
     lateUpdate() {
@@ -209,6 +257,7 @@ export class BusImpostor extends Component {
         if(this.quad.node.active !== any) this.quad.node.active = any;
         if(!this.dirty || !any || !c) return;
         this.dirty = false;
+        this.buildMesh();
         if(this.layers.size > this.baked.size * 64) {
             // dọn node đã huỷ cùng xe
             for(const n of this.layers.keys()) if(!n.isValid) this.layers.delete(n);
@@ -306,6 +355,7 @@ export class BusImpostor extends Component {
         this.unhook?.();
         this.unhook = null;
         this.bakeCam?.node.isValid && this.bakeCam.node.destroy();
+        this.quad?.mesh?.destroy();
         this.quad?.node.isValid && this.quad.node.destroy();
         this.rt?.destroy();
         this.mat?.destroy();

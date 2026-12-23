@@ -10,7 +10,7 @@
   "googleUrl": "https://play.google.com/store/apps/details?id=com.abi.crowd.escape",
   "appleUrl": "https://apps.apple.com/us/app/bus-loopy/id6760693458",
   "channel_Moloco": true,
-  "audioCompressionEnabled": true,
-  "compressionType": "lossy",
+  "audioCompressionEnabled": false,
+  "compressionType": "none",
   "channel_MRAID": false
 }
