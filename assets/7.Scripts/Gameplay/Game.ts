@@ -294,7 +294,7 @@ export class Game extends Component {
     }
     get savePNG() { return false; }
 
-    @property({ group: G_TOOL, tooltip: "Tick để lưu toàn bộ xe đang có trên scene vào Data.ts:\n- Ghi BusData (kiểu xe, màu, vị trí, góc).\n- Tự tính lại ObstacleData (xe nào chặn xe nào) và LinearHumanData (người theo số ghế xe).\n- Dựng lại xe từ data mới ngay trong editor.\nNhớ lưu scene sau khi chỉnh xe, và kiểm tra lại Tap Indices." })
+    @property({ group: G_TOOL, tooltip: "Tick để lưu toàn bộ xe đang có trên scene vào Data.ts:\n- Ghi BusData (kiểu xe, màu, vị trí, góc, cỡ riêng).\n- Tự tính lại ObstacleData (xe nào chặn xe nào) và LinearHumanData (người theo số ghế xe).\n- Dựng lại xe từ data mới ngay trong editor.\nNhớ lưu scene sau khi chỉnh xe, và kiểm tra lại Tap Indices." })
     set saveBusData(v: boolean) {
         this.saveBuses();
     }
@@ -305,8 +305,13 @@ export class Game extends Component {
     @property({ group: G_TOOL, min: 0.1, step: 0.01, tooltip: "Kích thước xe (scale node của từng xe trong Bus), không đổi vị trí / hướng / số lượng xe.\n- Va chạm (Bus.size) phóng theo nên ObstacleData phải tính lại: đổi xong tick Save Bus Data.\n- Xe vào slot vẫn giữ cỡ cũ." })
     get busScale() { return this._busScale; }
     set busScale(v: number) {
+        // nhân theo tỉ lệ để giữ cỡ riêng từng xe (BusData cột 6)
+        let r = v / this._busScale;
         this._busScale = v;
-        this.bus?.getComponentsInChildren(Bus).forEach(b => b.node.setScale(v, v, v));
+        this.bus?.getComponentsInChildren(Bus).forEach(b => {
+            let s = b.node.scale.x * r;
+            b.node.setScale(s, s, s);
+        });
     }
 
     @property
@@ -343,7 +348,9 @@ export class Game extends Component {
         let busData = sceneBuses.map(bus => {
             let x = (c.x + (bus.node.position.x - c.x) / this._busSpacing.x) / this.disMul.x;
             let y = (c.y + (bus.node.position.y - c.y) / this._busSpacing.y) / this.disMul.y;
-            return [bus.type - PoolType.Bus, bus.dColor, truncate(x, 3), truncate(y, 3), truncate(bus.node.eulerAngles.z, 3)];
+            // cỡ riêng của xe so với busScale; làm tròn (không truncate) vì scale là float32: 0.82 đọc ra 0.81999...
+            let s = Math.round(bus.node.scale.x / this._busScale * 1000) / 1000;
+            return [bus.type - PoolType.Bus, bus.dColor, truncate(x, 3), truncate(y, 3), truncate(bus.node.eulerAngles.z, 3), s];
         });
         BusData.length = 0;
         BusData.push(...busData);
@@ -1055,6 +1062,7 @@ export class Game extends Component {
             let x = data[2];
             let y = data[3];
             let angle = data[4];
+            let scale = this._busScale * (data[5] ?? 1);   // cột 6 (có thể không có) = cỡ riêng của xe
 
             // if(y * this.disMul < -8 ) return;
 
@@ -1075,7 +1083,7 @@ export class Game extends Component {
             bus.node.setPosition(
                 c.x + (x * this.disMul.x - c.x) * this._busSpacing.x,
                 c.y + (y * this.disMul.y - c.y) * this._busSpacing.y, 0);
-            bus.node.setScale(this._busScale, this._busScale, this._busScale);
+            bus.node.setScale(scale, scale, scale);
             bus.node._objFlags = 
             // CCObject.Flags.DontSave 
             // | CCObject.Flags.HideInHierarchy; 
