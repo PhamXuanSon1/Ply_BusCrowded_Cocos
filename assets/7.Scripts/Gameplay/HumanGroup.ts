@@ -280,7 +280,7 @@ export class HumanGroup extends Component {
         if(wave) this.makeLive(h);
         h.anim.crossFade(clip, 0.15);
         let st = h.anim.getState(clip);
-        if(st) st.speed = wave ? this.waveSpeed : h.runSpeed;
+        if(st) st.speed = wave ? this.waveSpeed : clip == Anim.Run ? h.runSpeed : 2;
         // phát từ đầu (state cũ có thể vẫn chạy ngầm ở weight 0) -> Leader và Follow vẫy cùng nhịp
         if(phase < 0) { st?.setTime(0); return; }
         // lệch pha để cả nhóm không cử động đồng loạt (đặt sau 1 frame: ngay lúc play, state còn bị reset về 0)

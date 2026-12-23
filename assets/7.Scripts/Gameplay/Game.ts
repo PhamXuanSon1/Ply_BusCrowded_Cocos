@@ -43,6 +43,7 @@ const { ccclass, property, executeInEditMode } = _decorator;
 const G_STORE = { name: "Store & Hướng dẫn", id: "store", displayOrder: 1, style: "section" };
 const G_LOOK = { name: "Màu & Hiển thị người", id: "look", displayOrder: 2, style: "section" };
 const G_SPAWN = { name: "Sinh người lên ring", id: "spawn", displayOrder: 3, style: "section" };
+const G_HUMAN_RUN = { name: "Tốc độ người chạy", id: "humanRun", displayOrder: 4, style: "section" };
 const G_MOVE = { name: "Tốc độ xe", id: "move", displayOrder: 4, style: "section" };
 const G_INTRO = { name: "Intro (màn tối + khung sáng)", id: "intro", displayOrder: 5, style: "section" };
 const G_TOOL = { name: "Công cụ Editor", id: "tool", displayOrder: 6, style: "section" };
@@ -265,7 +266,10 @@ export class Game extends Component {
     // 1 / 1.5 = xe chạy nhanh gấp 1.5 lần so với ban đầu (1).
     @property({ group: G_MOVE, min: 0.05, step: 0.05, tooltip: "Hệ số THỜI GIAN xe chạy: thời gian = quãng đường / 10 × Bus Speed.\n- NHỎ hơn = xe chạy NHANH hơn (0.5 = nhanh gấp 2, 1 = tốc độ gốc, 2 = chậm gấp 2).\n- Áp dụng cho mọi đoạn xe chạy: ra đường vào slot, đâm xe chặn rồi lùi về, chạy ra khỏi slot khi đầy khách." })
     busSpeed: number = 1 / 1.5;
+    @property({ group: G_HUMAN_RUN, min: 0.05, step: 0.05, tooltip: "Hệ số THỜI GIAN người chạy lên xe: thời gian = quãng đường / 10 × Human Speed.\n- NHỎ hơn = chạy NHANH hơn (1 = nhanh gấp 2 so với 2, 4 = chậm một nửa).\n- Áp dụng cho mọi map. Tốc độ của người còn trong hàng chỉnh ở GameMap (Ring Speed)." })
     humanSpeed: number = 2;
+    @property({ group: G_HUMAN_RUN, range: [0.1, 5, 0.05], slide: true, tooltip: "Nhịp động tác chạy (vung tay, bước chân) của MỌI người: đang đi trong hàng / ring và đang chạy lên xe. LỚN hơn = nhanh hơn.\n- Không đổi tốc độ di chuyển (trong ring: GameMap > Ring Speed; lên xe: Human Speed)." })
+    humanRunAnimSpeed: number = 2;
 
     sumBus: number[] = [];
     sumHuman: any = [];

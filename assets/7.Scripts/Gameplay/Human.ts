@@ -31,7 +31,8 @@ export class Human extends PoolMember {
     moving: boolean = false;
     sitting: boolean = false;
     bus: Bus = null;
-    runSpeed: number = 2;
+    /** nhịp động tác chạy, chỉnh ở Game > Human Run Anim Speed */
+    get runSpeed(): number { return gm?.humanRunAnimSpeed ?? 2; }
     sprite: Sprite = null!;
     shadow: MeshRenderer = null!;
     am: Animation = null!;
@@ -56,7 +57,12 @@ export class Human extends PoolMember {
         this.anim = this.getComponentInChildren(SkeletalAnimation);
         
         this.anim.clips.forEach((clip) => {
-            clip.speed = this.runSpeed;;
+            if(!clip) return;
+            // chỉ động tác chạy theo Inspector; đứng / ngồi giữ nhịp cũ
+            clip.speed = clip.name == Anim.Run ? this.runSpeed : 2;
+            // người lấy lại từ pool: state đã tạo sẵn, giữ speed cũ
+            const st = this.anim.getState(clip.name);
+            if(st) st.speed = clip.speed;
         });
 
         this.shadow = this.getComponentsInChildren(MeshRenderer).find(m => m.node.name == "Shadow");
