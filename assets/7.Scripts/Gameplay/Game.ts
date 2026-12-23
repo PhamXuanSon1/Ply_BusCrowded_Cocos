@@ -1151,7 +1151,8 @@ export class Game extends Component {
     }
 
     initSlots() {
-        this.slots = this.getComponentsInChildren(Slot);
+        // slot nào tắt node trong scene thì không dùng
+        this.slots = this.getComponentsInChildren(Slot).filter(s => s.node.activeInHierarchy);
         this.slots.forEach((slot) => {
             slot.init();
         });
