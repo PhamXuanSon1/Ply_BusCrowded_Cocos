@@ -20,6 +20,8 @@ import { Line3DRing, RingExit, RingShape } from '../../Misc/Line2D/Line3DRing';
 import { Line2D } from '../../Misc/Line2D/Line2D';
 import { GameMap, MapKind } from './GameMap';
 import { HumanGroup } from './HumanGroup';
+import { HoleLine } from './HoleLine';
+import { HolePath2D } from './HoleRoute';
 // Cách sắp thứ tự row người đi vào ring (SpawnMode.Data / map RingFeeder).
 export enum RowOrder {
     Data = 0,       // giữ nguyên thứ tự LinearHumanData
@@ -936,6 +938,14 @@ export class Game extends Component {
         return linear?.getComponentsInChildren(GameMap).find(m => m.enabledInHierarchy) ?? null;
     }
 
+    // điểm wpos có nằm trong màn hình (WCam) không, đúng với mọi tỉ lệ màn hình
+    isOnScreen(wpos: Vec3): boolean {
+        let cam = ui?.wCamera;
+        if(!cam?.camera) return true;
+        let p = cam.worldToScreen(wpos, v3());
+        return p.x >= 0 && p.x <= cam.camera.width && p.y >= 0 && p.y <= cam.camera.height;
+    }
+
     // map bật overrideCamera: đặt WCam theo map (HighCam tự chép theo WCam mỗi frame — syncHighCam)
     applyMapCamera() {
         let cam = ui?.wCamera;
@@ -950,6 +960,7 @@ export class Game extends Component {
         if(!this.linear?.isValid) return;
         let road = this.line3DRing;
         if(road?.isValid) road.node.off(Line3DRing.REBUILT, this.onRingRebuilt, this);
+        this.offHolePath();
         if(this.ringContainer?.isValid) this.ringContainer.destroy();
         this.ringContainer = null;
         this.clearFeederRing();
@@ -1364,7 +1375,7 @@ export class Game extends Component {
     ringRelayoutTimer = 0;
 
     ringMode() {
-        return this.map?.kind == MapKind.Ring3D && !!this.line3DRing?.isValid && this.line3DRing.enabledInHierarchy;
+        return !!this.map && !this.isFeeder() && !!this.line3DRing?.isValid && this.line3DRing.enabledInHierarchy;
     }
 
     // Line3DRing SnakeLoop: vòng khép kín (ringSlots = các ô cố định quay vòng mãi, không có điểm cuối)
@@ -1373,7 +1384,50 @@ export class Game extends Component {
         return this.ringMode() && this.line3DRing.shape == RingShape.SnakeLoop;
     }
 
+    // map HoleLine: hàng người kiểu Zuma tiến về hố, toàn bộ luật nằm trong HoleLine.ts
+    holeLine: HoleLine = null;
+    // đường Line2D của map HoleLine (null = map dùng Line3DRing)
+    holePath: HolePath2D = null;
+
+    // map HoleLine vẽ đường bằng Line2D: người nằm trong node gốc của map
+    initHoleLine2D() {
+        const root = this.map.node;
+        this.holePath = new HolePath2D(this.map.holeLine2D, root);
+        if(this.holePath.totalLength <= 0) return;
+        this.initRingContainer(root);
+        if(EDITOR_NOT_IN_PREVIEW) {
+            this.offHolePath();
+            this.map.holeLine2D.node.on(Line2D.REBUILT, this.onRingRebuilt, this);
+        }
+        this.holeLine = new HoleLine(this);
+        this.holeLine.init();
+    }
+
+    offHolePath() {
+        let line = this.map?.isValid ? this.map.holeLine2D : null;
+        if(line?.isValid) line.node.off(Line2D.REBUILT, this.onRingRebuilt, this);
+    }
+
+    // node chứa người chạy trên đường, là con của parent
+    initRingContainer(parent: Node) {
+        let c = parent.getChildByName("RingHumans");
+        if(!c) {
+            c = new Node("RingHumans");
+            c.parent = parent;
+        }
+        c._objFlags = CCObject.Flags.DontSave;
+        c.children.slice().forEach(n => n.destroy());
+        c.setPosition(0, 0, 0);
+        c.setRotation(0, 0, 0, 1);
+        // người trên ring cùng cỡ thế giới với người ở node Human (chỗ đi ra xe)
+        this.ringScale = this.human.worldScale.x / parent.worldScale.x * this.ringHumanScale;
+        c.setScale(this.ringScale, this.ringScale, this.ringScale);
+        this.ringContainer = c;
+    }
+
     initRing() {
+        this.holeLine = null;
+        this.holePath = null;
         this.ringSlots = [];
         this.ringSlotColors = [];
         this.snakeRows = [];
@@ -1386,6 +1440,10 @@ export class Game extends Component {
             this.initFeederRing();
             return;
         }
+        if(this.map?.kind == MapKind.HoleLine && this.map.holeLine2D?.isValid) {
+            this.initHoleLine2D();
+            return;
+        }
         if(!this.ringMode()) return;
         const road = this.line3DRing;
         // bề ngang đường = đúng 1 hàng humanPerRow người (mỗi người chiếm ringLaneGap) + 2 gờ
@@ -1393,25 +1451,18 @@ export class Game extends Component {
         road.width = (this.humanPerRow + (this.snakeMode() ? 0.6 : 0)) * this.ringLaneGap + 2 * road.rimWidth;
         road.rebuild();
         if(road.totalLength <= 0) return;
-        let c = road.node.getChildByName("RingHumans");
-        if(!c) {
-            c = new Node("RingHumans");
-            c.parent = road.node;
-        }
-        c._objFlags = CCObject.Flags.DontSave;
-        c.children.slice().forEach(n => n.destroy());
-        c.setPosition(0, 0, 0);
-        c.setRotation(0, 0, 0, 1);
-        // người trên ring cùng cỡ thế giới với người ở node Human (chỗ đi ra xe)
-        this.ringScale = this.human.worldScale.x / road.node.worldScale.x * this.ringHumanScale;
-        c.setScale(this.ringScale, this.ringScale, this.ringScale);
-        this.ringContainer = c;
+        this.initRingContainer(road.node);
         if(EDITOR_NOT_IN_PREVIEW) {
             road.node.off(Line3DRing.REBUILT, this.onRingRebuilt, this);
             road.node.on(Line3DRing.REBUILT, this.onRingRebuilt, this);
         }
         if(this.snakeMode()) {
             this.initSnakeRing();
+            return;
+        }
+        if(this.map.kind == MapKind.HoleLine) {
+            this.holeLine = new HoleLine(this);
+            this.holeLine.init();
             return;
         }
 
@@ -1536,9 +1587,16 @@ export class Game extends Component {
             this.ringSlotColors[i] = color;
         }
         if(this.isExact(color)) this.exactSpawned[color] = (this.exactSpawned[color] ?? 0) + 1;
+        let row = this.makeRingRow(color, i);
+        this.ringSlots[i] = row;
+        return row;
+    }
+
+    // 1 row đủ humanPerRow người màu color
+    makeRingRow(color: number, slotIndex: number): RingRow {
         let row = new RingRow();
         row.color = color;
-        row.slotIndex = i;
+        row.slotIndex = slotIndex;
         for(let k = 0; k < this.humanPerRow; k++) {
             let h = this.spawnRingHuman(color);
             if(!h) break;
@@ -1546,7 +1604,6 @@ export class Game extends Component {
             row.humans.push(h);
             row.lanes.push(k);
         }
-        this.ringSlots[i] = row;
         return row;
     }
 
@@ -1697,7 +1754,8 @@ export class Game extends Component {
     exactSpawned: { [c: number]: number } = {};
     exactQuota: { [c: number]: number } = {};
 
-    isExact(c: number) { return !!this.colorWeights?.find(x => x.color == c)?.exact; }
+    // map xuống hố: mọi màu chỉ ra đúng số ghế -> cuối màn không thừa người
+    isExact(c: number) { return !!this.holeLine || !!this.colorWeights?.find(x => x.color == c)?.exact; }
 
     // tổng số ghế xe màu c (1 ghế = 1 row); xe chưa dựng thì đếm trong LinearHumanData
     exactQuotaOf(c: number): number {
@@ -2396,6 +2454,7 @@ export class Game extends Component {
     }
 
     updateRing(dt: number) {
+        if(this.holeLine) { this.holeLine.update(dt); return; }
         if(!this.ringSlots.length || !this.ringContainer?.isValid) return;
         if(this.snakeMode()) {
             this.updateSnakeRing(dt);
@@ -2507,6 +2566,7 @@ export class Game extends Component {
     // Map RingFeeder: người trên các row đang ở vùng chính diện.
     getFrontHumans(): Human[] {
         if(this.isFeeder()) return this.getFrontRows().reduce((acc, row) => acc.concat(row.humans), [] as Human[]);
+        if(this.holeLine) return this.holeLine.humans();
         if(this.snakeMode() && this.ringSlots.length) {
             // SnakeLoop: người sắp tới (hoặc đang ở) 1 lối ra bất kỳ
             const reach = 1.5;
@@ -3633,7 +3693,27 @@ export class Game extends Component {
 
     // ring hết đường cứu: Ring3D = không row nào cùng màu xe đang chờ; RingFeeder = ring kín người
     ringStuck() {
+        // HoleLine: người luôn ra thêm, chỉ thua khi đầu hàng chạm hố
+        if(this.holeLine) return false;
         return this.isFeeder() ? this.isRingFull() : !this.ringCanBoard();
+    }
+
+    // còn đang chơi (chưa thắng, chưa hết lượt bấm / chưa sang store)
+    canLose() {
+        return !this.lose && !this.won && this.progress < 100 && this.count < this.clicksToStore;
+    }
+
+    failGame(delay: number = 500) {
+        if(this.lose) return;
+        AppLovinAnalytics.challengeFailed();
+        this.checkTut();
+        this.tutTween?.stop();
+        this.lose = true;
+        this.unschedule(this.checkBuses);
+        this.offTouch();
+        setTimeout(() => {
+            ui.onLose();
+        }, delay);
     }
 
     checkBuses() {
@@ -3657,15 +3737,7 @@ export class Game extends Component {
                         let movingBus = buses.find(b => b.moving || b.packing);
                         if(!movingBus && !this.lose && this.ringStuck() && !this.loseCheckTween) {
 
-                            AppLovinAnalytics.challengeFailed();
-                            this.checkTut();
-                            this.tutTween?.stop();
-                            this.lose = true;
-                            this.unschedule(this.checkBuses);
-                            this.offTouch();
-                            setTimeout(() => {
-                                ui.onLose();
-                            }, 500);
+                            this.failGame();
 
                         }
                     }
@@ -3703,6 +3775,8 @@ export class Game extends Component {
         let movingParent = fromRing ? this.getMovingHumanRoot() : this.human;
         if(human.node.parent != movingParent) Ulis.addToParent(human.node, movingParent);
         human.node.eulerAngles = v3(0, 0, human.node.eulerAngles.z);
+        // map xuống hố: chạy men theo mép đường ra xe, không xuyên qua các hàng khác
+        if(fromRing && this.holeLine?.runToBus(human, bus)) return;
         let points: Vec3[] = [];
         if(fromRing && exitPos) {
             points.push(movingParent.inverseTransformPoint(v3(), exitPos));
@@ -3843,6 +3917,12 @@ export class Game extends Component {
         clearTimeout(this.ringRelayoutTimer);
         this.ringRelayoutTimer = setTimeout(() => {
             this.ringRelayoutTimer = 0;
+            if(this.isValid && this.holePath && this.map?.isValid) {
+                this.holePath.sample();
+                this.updateRing(0);
+                (globalThis as any).cce?.Engine?.repaintInEditMode?.();
+                return;
+            }
             if(!this.isValid || !this.line3DRing?.isValid) return;
             // vị trí ô tính theo tỉ lệ totalLength nên chỉ cần lấy lại lối ra rồi xếp lại theo đường mới
             this.ringExit = this.line3DRing.getExitRange();
@@ -3861,6 +3941,7 @@ export class Game extends Component {
 
     onDestroy() {
         clearTimeout(this.ringRelayoutTimer);
+        this.offHolePath();
         if(this.line3DRing?.isValid) this.line3DRing.node.off(Line3DRing.REBUILT, this.onRingRebuilt, this);
     }
 }
